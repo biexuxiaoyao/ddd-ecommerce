@@ -1,0 +1,26 @@
+server:
+  port: 8080
+
+spring:
+  datasource:
+    # H2 内存数据库：开箱即可运行（生产环境替换为 MySQL 等只需改此配置 + 换驱动依赖）
+    url: jdbc:h2:mem:ecommerce;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: create   # 每次启动重建表（演示方便；生产必须改为 validate/none）
+    open-in-view: false  # 关闭 OSIV：会话只在事务内打开（DDD 推荐实践）
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+
+logging:
+  level:
+    com.example.dddecommerce: INFO
