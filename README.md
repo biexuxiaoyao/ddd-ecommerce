@@ -585,6 +585,10 @@ curl -X POST localhost:8080/api/ai/after-sales/suggestions \
 兼容 OpenAI 协议的国产模型（DeepSeek/通义）通过 `spring.ai.openai.base-url` 指向即可；未配置 Key 时启动即失败并提示原因（fail fast）。
 
 **面试可讲**：为什么 AI 不进领域层、为什么草稿要建聚合、为什么提示词不能替代领域校验、503/422/400 如何分级。
+**本地真实验证**：已用本机 Ollama（qwen2.5:0.5b）与 Docker PostgreSQL 跑通真实链路，
+记录见 [docs/ai/04-local-verification.md](docs/ai/04-local-verification.md)。
+PostgreSQL 为可选 profile：`SPRING_PROFILES_ACTIVE=postgres POSTGRES_PASSWORD=...`。
+
 
 ---
 

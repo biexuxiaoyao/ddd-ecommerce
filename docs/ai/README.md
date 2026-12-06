@@ -76,6 +76,7 @@ mvn spring-boot:run
 |---|---|
 | [01-requirements.md](01-requirements.md) | 需求分析：问题、角色、场景、非目标、风险、指标 |
 | [02-ddd-sdd.md](02-ddd-sdd.md) | DDD 模型与 SDD 规格：聚合、不变量、API、Prompt、护栏 |
+| [04-local-verification.md](04-local-verification.md) | 本地 Ollama + PostgreSQL 真实验证记录 |
 | [03-tdd.md](03-tdd.md) | TDD：测试清单、红绿过程、覆盖矩阵、验证结果 |
 
 ## 6. 面试可讲的五个点
