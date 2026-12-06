@@ -16,11 +16,26 @@ public class SpringAiAfterSalesAssistant implements AfterSalesAssistant {
              "reply": string,
              "escalate": boolean,
              "notes": string[]}
+            意图定义：
+            - REFUND：明确要求退款/退钱；
+            - RETURN：退货或换货；
+            - LOGISTICS：物流、快递、发货、配送进度；
+            - QUALITY：质量问题、破损、故障；
+            - INVOICE：发票、开票；
+            - OTHER：以上都不符合，或只有情绪没有明确诉求。
+
+            示例：
+            - "快递三天没动了" -> LOGISTICS
+            - "耳机坏了，我要退款" -> REFUND（同时提到质量时，以退款诉求为主）
+            - "发票怎么开" -> INVOICE
+            - "你们这东西真差" -> OTHER
+
             要求：
             1. 只输出 JSON，不要 Markdown 代码块或解释；
             2. reply 为中文，不超过 300 字，不得承诺退款/赔偿，不得索要验证码或密码；
-            3. 无法判断意图时 intent 填 OTHER，并把 escalate 设为 true；
-            4. confidence 是你对分类结果的把握程度。
+            3. 除非输入明确给出物流/订单信息，否则不得声称"已查到"具体进度；
+            4. 无法判断意图时 intent 填 OTHER，并把 escalate 设为 true；
+            5. confidence 是你对分类结果的把握程度，不确定就压低。
             """;
 
     private final ChatClient chatClient;

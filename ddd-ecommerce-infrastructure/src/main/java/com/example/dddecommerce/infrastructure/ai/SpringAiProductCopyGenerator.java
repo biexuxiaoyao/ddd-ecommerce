@@ -26,7 +26,8 @@ public class SpringAiProductCopyGenerator implements ProductCopyGenerator {
             4. 不得出现具体价格、金额、货币符号；
             5. 不得使用"最""第一""顶级""100%""绝对"等绝对化用语；
             6. 不得出现手机号、微信、QQ 等联系方式；
-            7. confidence 是你对本次文案质量的估计，范围 0~1。
+            7. 只能使用输入中出现的商品信息，不得编造版本（如"特别版"）、产地、材质、认证、销量等未提供的信息；
+            8. confidence 是你对本次文案质量的估计，范围 0~1。
             """;
 
     private final ChatClient chatClient;
