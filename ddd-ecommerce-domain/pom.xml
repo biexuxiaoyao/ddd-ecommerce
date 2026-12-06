@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.example</groupId>
+        <artifactId>ddd-ecommerce</artifactId>
+        <version>1.0.0</version>
+    </parent>
+
+    <artifactId>ddd-ecommerce-domain</artifactId>
+    <name>ddd-ecommerce-domain</name>
+    <description>领域层：聚合根、实体、值对象、领域服务、领域事件、仓储接口、工厂（不依赖任何框架）</description>
+
+    <dependencies>
+        <!-- 领域层保持纯净：除 Lombok 代码生成外，不依赖任何框架 -->
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <!-- 仅测试作用域使用 JUnit，不污染主代码依赖方向 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.2.5</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.example</groupId>
+    <artifactId>ddd-ecommerce</artifactId>
+    <version>1.0.0</version>
+    <packaging>pom</packaging>
+    <name>ddd-ecommerce</name>
+    <description>DDD 领域驱动设计电商平台后台服务（教学案例）</description>
+
+    <properties>
+        <java.version>17</java.version>
+    </properties>
+
+    <modules>
+        <module>ddd-ecommerce-domain</module>
+        <module>ddd-ecommerce-application</module>
+        <module>ddd-ecommerce-infrastructure</module>
+        <module>ddd-ecommerce-interfaces</module>
+        <module>ddd-ecommerce-bootstrap</module>
+    </modules>
+</project>

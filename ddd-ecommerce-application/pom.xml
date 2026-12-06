@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.example</groupId>
+        <artifactId>ddd-ecommerce</artifactId>
+        <version>1.0.0</version>
+    </parent>
+
+    <artifactId>ddd-ecommerce-application</artifactId>
+    <name>ddd-ecommerce-application</name>
+    <description>应用层：应用服务（用例编排）、命令/查询（CQRS）、领域事件监听、DTO</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.example</groupId>
+            <artifactId>ddd-ecommerce-domain</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <!-- 应用层只依赖 Spring 的 IOC/事务/事件等轻量能力，不依赖 Web/JPA -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-context</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-tx</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
+</project>
