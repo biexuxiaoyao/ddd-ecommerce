@@ -1,5 +1,7 @@
 package com.example.dddecommerce.interfaces.web;
 
+import com.example.dddecommerce.application.ai.AiOutputInvalidException;
+import com.example.dddecommerce.application.ai.AiUnavailableException;
 import com.example.dddecommerce.domain.shared.DomainException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -17,6 +19,20 @@ public class GlobalExceptionHandler {
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public ApiResponse<Void> handleDomainException(DomainException e) {
         return ApiResponse.fail(e.getMessage());
+    }
+
+    /** AI 服务不可用：可重试，返回 503。 */
+    @ExceptionHandler(AiUnavailableException.class)
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    public ApiResponse<Void> handleAiUnavailable(AiUnavailableException e) {
+        return ApiResponse.fail("AI 服务暂时不可用，请稍后重试: " + e.getMessage());
+    }
+
+    /** AI 输出不合法：不是网络问题，重试前应先调整提示词/模型。 */
+    @ExceptionHandler(AiOutputInvalidException.class)
+    @ResponseStatus(HttpStatus.UNPROCESSABLE_ENTITY)
+    public ApiResponse<Void> handleAiOutputInvalid(AiOutputInvalidException e) {
+        return ApiResponse.fail("AI 输出未通过校验: " + e.getMessage());
     }
 
     @ExceptionHandler(Exception.class)
