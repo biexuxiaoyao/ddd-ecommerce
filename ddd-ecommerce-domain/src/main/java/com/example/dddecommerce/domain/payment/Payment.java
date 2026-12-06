@@ -1,0 +1,96 @@
+package com.example.dddecommerce.domain.payment;
+
+import com.example.dddecommerce.domain.shared.AggregateRoot;
+import com.example.dddecommerce.domain.shared.DomainException;
+import com.example.dddecommerce.domain.shared.model.Money;
+import com.example.dddecommerce.domain.payment.event.PaymentRefundedEvent;
+import com.example.dddecommerce.domain.payment.event.PaymentSucceededEvent;
+import lombok.Getter;
+
+import java.time.Instant;
+import java.util.Objects;
+
+/**
+ * 支付单聚合根（通用域上下文）。
+ *
+ * DDD 要点：
+ * 1. 支付上下文只引用订单的原始 ID（String orderId），不引用 Order 聚合——
+ *    聚合间只通过 ID 关联；
+ * 2. 与外部支付渠道（支付宝/微信）的一切交互经 PaymentGateway 防腐层，
+ *    外部报文模型绝不进入领域层；
+ * 3. 支付成功/退款成功以领域事件通知订单上下文（事件驱动的跨上下文协作）。
+ */
+@Getter
+public class Payment extends AggregateRoot<String> {
+
+    /** 聚合标识 = 支付单号 */
+    private final String paymentNo;
+    /** 关联订单（仅保留原始标识） */
+    private final String orderId;
+    private final Money amount;
+    private final PaymentChannel channel;
+    private PaymentStatus status;
+    private String thirdPartyTxnNo;
+    private Instant paidAt;
+    private Instant refundedAt;
+
+    Payment(String paymentNo, String orderId, Money amount, PaymentChannel channel) {
+        Objects.requireNonNull(paymentNo, "支付单号不能为空");
+        Objects.requireNonNull(orderId, "订单ID不能为空");
+        Objects.requireNonNull(amount, "支付金额不能为空");
+        Objects.requireNonNull(channel, "支付渠道不能为空");
+        this.paymentNo = paymentNo;
+        this.orderId = orderId;
+        this.amount = amount;
+        this.channel = channel;
+        this.status = PaymentStatus.CREATED;
+    }
+
+    /** 仅供基础设施层重建聚合使用。 */
+    public static Payment reconstitute(String paymentNo, String orderId, Money amount,
+                                       PaymentChannel channel, PaymentStatus status,
+                                       String thirdPartyTxnNo, Instant paidAt, Instant refundedAt) {
+        Payment payment = new Payment(paymentNo, orderId, amount, channel);
+        payment.status = status;
+        payment.thirdPartyTxnNo = thirdPartyTxnNo;
+        payment.paidAt = paidAt;
+        payment.refundedAt = refundedAt;
+        return payment;
+    }
+
+    /** 渠道返回成功 → 支付成功，注册支付成功事件。 */
+    public void markSuccess(String thirdPartyTxnNo) {
+        assertStatusIs(PaymentStatus.CREATED, "只有待支付的支付单可以标记支付成功");
+        this.status = PaymentStatus.SUCCESS;
+        this.thirdPartyTxnNo = thirdPartyTxnNo;
+        this.paidAt = Instant.now();
+        registerEvent(new PaymentSucceededEvent(orderId, paymentNo, amount, paidAt));
+    }
+
+    /** 渠道返回失败。 */
+    public void markFailed(String reason) {
+        assertStatusIs(PaymentStatus.CREATED, "只有待支付的支付单可以标记支付失败");
+        this.status = PaymentStatus.FAILED;
+        this.thirdPartyTxnNo = reason;
+    }
+
+    /** 退款成功（订单取消的补偿流程）。 */
+    public void markRefunded(String refundTxnNo) {
+        assertStatusIs(PaymentStatus.SUCCESS, "只有支付成功的支付单可以退款");
+        this.status = PaymentStatus.REFUNDED;
+        this.thirdPartyTxnNo = refundTxnNo;
+        this.refundedAt = Instant.now();
+        registerEvent(new PaymentRefundedEvent(orderId, paymentNo, amount, refundedAt));
+    }
+
+    private void assertStatusIs(PaymentStatus expected, String message) {
+        if (status != expected) {
+            throw new DomainException("支付单[" + paymentNo + "]状态为[" + status.getDescription() + "]：" + message);
+        }
+    }
+
+    @Override
+    public String getId() {
+        return paymentNo;
+    }
+}

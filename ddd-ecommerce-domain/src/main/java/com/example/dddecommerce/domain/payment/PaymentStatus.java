@@ -1,0 +1,20 @@
+package com.example.dddecommerce.domain.payment;
+
+/** 支付单状态。 */
+public enum PaymentStatus {
+
+    CREATED("待支付"),
+    SUCCESS("支付成功"),
+    FAILED("支付失败"),
+    REFUNDED("已退款");
+
+    private final String description;
+
+    PaymentStatus(String description) {
+        this.description = description;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+}
