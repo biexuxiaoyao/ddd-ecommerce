@@ -2,7 +2,7 @@
 
 > 一个以**领域驱动设计（DDD）**为核心、严格遵循**四层架构**的电商后台服务，用最小的代码量把 DDD 的战略设计与战术设计"每一项"都落到可运行的代码上。
 >
-> 技术栈：Java 17 · Spring Boot 3.2 · Spring Data JPA · H2 内存数据库 · Lombok · JUnit 5
+> 技术栈：Java 17 · Spring Boot 3.5 · Spring AI 1.1 · Spring Data JPA · H2 内存数据库 · Lombok · JUnit 5
 >
 > **开箱即用**：无需安装数据库，`mvn spring-boot:run` 即可跑通"加购 → 下单 → 锁库存 → 支付 → 扣库存 → 取消 → 释放库存/退款"全流程。
 
@@ -21,6 +21,7 @@
 9. [代码导航（目录树注释版）](#9-代码导航)
 10. [常见误区对照表](#10-常见误区对照表)
 11. [进阶练习建议](#11-进阶练习建议)
+12. [AI 接入：Spring AI 场景](#12-ai-接入spring-ai-场景)
 
 ---
 
@@ -438,7 +439,7 @@ public interface PaymentGateway {
 ## 8. 测试策略
 
 ```bash
-mvn test    # 22 个用例，全部纯领域测试，毫秒级完成
+mvn test    # 56 个用例：37 领域 + 10 应用 + 9 基础设施，全部离线、毫秒级
 ```
 
 | 测试类 | 覆盖内容 |
@@ -447,6 +448,9 @@ mvn test    # 22 个用例，全部纯领域测试，毫秒级完成
 | `OrderTest` | 聚合不变量、状态机守卫、事件注册与 pull 清空、取消规约（注入固定 Clock） |
 | `InventoryTest` | 锁定/扣减/释放、幂等性、**领域服务跨 SKU 的原子预检**（用内存假仓储） |
 | `CartTest` | 同 SKU 合并、上限校验、金额汇总 |
+| `CopyDraftTest` / `CopyPolicyTest` | AI 文案状态机、置信度不变量、价格/绝对化用语/联系方式合规 |
+| `ProductCopyApplicationServiceTest` | 生成编排：违规不落库、低置信度拒绝、审核事件 |
+| `CopyPayloadParserTest` 等 | 模型输出解析：Markdown 围栏、脏 JSON、越界字段 |
 
 > 学习要点：`InventoryTest.FakeInventoryRepository` 证明了领域层不依赖任何持久化框架——接口一换，测试里就能用最朴素的 HashMap。这是检验"领域是否纯净"的试金石。
 
@@ -548,8 +552,44 @@ ddd-ecommerce/
 
 ---
 
+## 12. AI 接入：Spring AI 场景
+
+本项目新增两个 AI 场景，完整走通"需求分析 → DDD → SDD → TDD"，文档见 [`docs/ai/`](docs/ai/README.md)。
+
+| 场景 | 类型 | AI 做什么 | 人做什么 | 关键护栏 |
+|---|---|---|---|---|
+| 商品文案草稿 | 写路径 | 生成标题/描述/卖点 | 审核通过或驳回 | 价格/绝对化用语/联系方式拦截、置信度阈值、状态机 |
+| 售后工单分诊 | 读路径 | 意图分类 + 建议回复 | 确认后发送 | 意图白名单、低置信度转人工、越权承诺拦截 |
+
+**架构**：AI 能力是应用层端口，Spring AI 只是适配器；领域层不依赖任何模型 SDK。
+
+```mermaid
+flowchart LR
+    C[Controller] --> S[ApplicationService]
+    S --> P{{Port}}
+    P --> A1[Spring AI 适配器]
+    P --> A2[Mock 适配器]
+    S --> D[Domain 聚合/规约]
+```
+
+**默认 Mock，零配置体验**（无需 API Key）：
+
+```bash
+mvn spring-boot:run
+curl -X POST localhost:8080/api/ai/products/P1/copy-drafts
+curl -X POST localhost:8080/api/ai/after-sales/suggestions \
+  -H 'Content-Type: application/json' -d '{"orderId":"O1","message":"快递到哪了"}'
+```
+
+**切换真实模型**：设置 `SPRING_AI_OPENAI_API_KEY`，并把 `app.ai.provider` 改为 `spring-ai`。
+兼容 OpenAI 协议的国产模型（DeepSeek/通义）通过 `spring.ai.openai.base-url` 指向即可；未配置 Key 时启动即失败并提示原因（fail fast）。
+
+**面试可讲**：为什么 AI 不进领域层、为什么草稿要建聚合、为什么提示词不能替代领域校验、503/422/400 如何分级。
+
+---
+
 ## 附：本案例验证记录
 
-- ✅ `mvn clean test`：**22/22** 单元测试通过
+- ✅ `mvn clean test`：**56/56** 单元测试通过（37 领域 + 10 应用 + 9 基础设施）
 - ✅ `mvn package` 构建 5 模块成功，可执行 Jar 启动约 9 秒
 - ✅ 端到端冒烟验证通过：加购 → 下单（库存锁定 50→49/locked 1）→ 支付（订单 PAID、库存终扣 locked 0）→ 未支付取消（库存回补 50）→ 支付后取消（库存回补 + 退款）→ 库存不足拦截 → 非法状态流转拦截
