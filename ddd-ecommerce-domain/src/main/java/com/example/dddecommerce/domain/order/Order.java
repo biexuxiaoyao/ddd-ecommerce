@@ -84,6 +84,16 @@ public class Order extends AggregateRoot<OrderId> {
                 List.copyOf(itemData), totalAmount, createdAt));
     }
 
+    public void beginPayment() {
+        assertCanTransitionTo(OrderStatus.PAYMENT_PENDING);
+        this.status = OrderStatus.PAYMENT_PENDING;
+    }
+
+    public void paymentFailed() {
+        assertCanTransitionTo(OrderStatus.CREATED);
+        this.status = OrderStatus.CREATED;
+    }
+
     /** 支付成功（由"支付成功"领域事件触发）。 */
     public void markPaid(Instant paidAt) {
         assertCanTransitionTo(OrderStatus.PAID);

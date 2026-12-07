@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -32,8 +33,9 @@ public class OrderController {
 
     /** 下单。 */
     @PostMapping
-    public ApiResponse<String> placeOrder(@RequestBody PlaceOrderCommand command) {
-        return ApiResponse.ok(orderApplicationService.placeOrder(command));
+    public ApiResponse<String> placeOrder(@RequestBody PlaceOrderCommand command,
+                                          @RequestHeader(value = "Idempotency-Key", required = false) String key) {
+        return ApiResponse.ok(orderApplicationService.placeOrder(command, key));
     }
 
     /** 取消订单。 */

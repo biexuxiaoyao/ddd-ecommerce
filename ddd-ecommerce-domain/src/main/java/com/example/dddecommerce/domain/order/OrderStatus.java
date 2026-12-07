@@ -16,6 +16,7 @@ import java.util.Set;
 public enum OrderStatus {
 
     CREATED("待支付"),
+    PAYMENT_PENDING("支付处理中"),
     PAID("已支付"),
     SHIPPED("已发货"),
     COMPLETED("已完成"),
@@ -25,7 +26,8 @@ public enum OrderStatus {
 
     static {
         Map<OrderStatus, Set<OrderStatus>> map = new EnumMap<>(OrderStatus.class);
-        map.put(CREATED, EnumSet.of(PAID, CANCELLED));
+        map.put(CREATED, EnumSet.of(PAYMENT_PENDING, PAID, CANCELLED));
+        map.put(PAYMENT_PENDING, EnumSet.of(CREATED, PAID));
         map.put(PAID, EnumSet.of(SHIPPED, CANCELLED));
         map.put(SHIPPED, EnumSet.of(COMPLETED));
         map.put(COMPLETED, EnumSet.noneOf(OrderStatus.class));

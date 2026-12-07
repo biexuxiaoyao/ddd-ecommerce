@@ -3,7 +3,7 @@ package com.example.dddecommerce.domain.payment;
 /** 支付单状态。 */
 public enum PaymentStatus {
 
-    CREATED("待支付"),
+    CREATED("支付处理中"),
     SUCCESS("支付成功"),
     FAILED("支付失败"),
     REFUNDED("已退款");

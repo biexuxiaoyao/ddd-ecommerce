@@ -1,23 +1,22 @@
 package com.example.dddecommerce.application.order;
 
+import com.example.dddecommerce.application.observation.TradeMetrics;
+import com.example.dddecommerce.domain.inventory.InsufficientStockException;
 import com.example.dddecommerce.domain.order.Order;
-import com.example.dddecommerce.domain.order.OrderFactory;
 import com.example.dddecommerce.domain.order.OrderId;
-import com.example.dddecommerce.domain.order.OrderItemData;
 import com.example.dddecommerce.domain.order.OrderDomainService;
 import com.example.dddecommerce.domain.order.OrderRepository;
-import com.example.dddecommerce.domain.order.ProductCatalogPort;
 import com.example.dddecommerce.domain.order.ProductSnapshot;
+import com.example.dddecommerce.domain.shared.DomainException;
 import com.example.dddecommerce.domain.shared.ResourceNotFoundException;
 import com.example.dddecommerce.domain.shared.event.DomainEventPublisher;
-import com.example.dddecommerce.domain.shared.model.Address;
-import com.example.dddecommerce.domain.shared.model.Quantity;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.util.List;
 
 /**
  * 订单应用服务（Application Service）。
@@ -32,36 +31,45 @@ import java.util.List;
  */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class OrderApplicationService {
 
     private final OrderRepository orderRepository;
-    private final OrderFactory orderFactory;
+    private final CheckoutStore checkoutStore;
+    private final TradeMetrics metrics;
+    private final OrderCheckout checkout;
     private final OrderDomainService orderDomainService;
-    private final ProductCatalogPort productCatalogPort;
     private final DomainEventPublisher domainEventPublisher;
 
-    /** 用例：买家下单。 */
-    @Transactional
-    public String placeOrder(PlaceOrderCommand command) {
-        // 1. 经防腐层获取商品快照（价格以服务端商品上下文为准，不信任客户端）
-        List<OrderItemData> itemData = command.items().stream().map(item -> {
-            ProductSnapshot snapshot = productCatalogPort.getSnapshot(item.productId(), item.skuId());
-            return new OrderItemData(snapshot.productId(), snapshot.skuId(),
-                    snapshot.productName(), snapshot.price(), new Quantity(item.quantity()));
-        }).toList();
-        // 2. 跨聚合业务规则校验（领域服务）
-        orderDomainService.assertCustomerCanPlaceOrder(command.customerId());
-        // 3. 工厂创建聚合
-        Order order = orderFactory.create(command.customerId(),
-                new Address(command.province(), command.city(), command.district(), command.detail()),
-                itemData);
-        // 4. 保存聚合（聚合 = 事务一致性边界）
-        orderRepository.save(order);
-        // 5. 发布聚合收集的领域事件（OrderCreatedEvent → 库存上下文锁定库存）
-        domainEventPublisher.publishAll(order.pullDomainEvents());
-        return order.getId().value();
+    /** 下单入口，买家的锁定行在进入下单事务前准备好。 */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public String placeOrder(PlaceOrderCommand command, String idempotencyKey) {
+        try {
+            if (command.customerId() == null || command.customerId().isBlank() || command.customerId().length() > 64) {
+                throw new DomainException("买家 ID 必须为 1 到 64 个字符");
+            }
+            checkoutStore.ensureBuyer(command.customerId());
+            var result = checkout.place(command, idempotencyKey);
+            String outcome = result.replayed() ? "replayed" : "created";
+            metrics.checkout(outcome);
+            log.info("下单完成 orderId={} outcome={}", result.orderId(), outcome);
+            return result.orderId();
+        } catch (InsufficientStockException exception) {
+            metrics.checkout("out_of_stock");
+            throw exception;
+        } catch (DomainException exception) {
+            metrics.checkout("rejected");
+            throw exception;
+        } catch (RuntimeException exception) {
+            metrics.checkout("error");
+            throw exception;
+        }
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public String placeOrder(PlaceOrderCommand command) {
+        return placeOrder(command, null);
+    }
     /** 用例：取消订单。 */
     @Transactional
     public void cancelOrder(String orderId, String reason) {
@@ -93,7 +101,7 @@ public class OrderApplicationService {
     }
 
     private Order loadOrder(String orderId) {
-        return orderRepository.find(OrderId.of(orderId))
+        return orderRepository.findForUpdate(OrderId.of(orderId))
                 .orElseThrow(() -> new ResourceNotFoundException("订单不存在: " + orderId));
     }
 }

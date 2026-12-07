@@ -2,6 +2,8 @@ package com.example.dddecommerce.domain.order;
 
 import com.example.dddecommerce.domain.shared.DomainException;
 
+import java.util.List;
+
 /**
  * 订单领域服务（Domain Service）。
  *
@@ -23,7 +25,8 @@ public class OrderDomainService {
 
     /** 跨聚合规则：同一买家的待支付订单不能超过上限。 */
     public void assertCustomerCanPlaceOrder(String customerId) {
-        long pending = orderRepository.countByCustomerAndStatus(customerId, OrderStatus.CREATED);
+        long pending = orderRepository.countByCustomerAndStatuses(customerId,
+                List.of(OrderStatus.CREATED, OrderStatus.PAYMENT_PENDING));
         if (pending >= MAX_PENDING_ORDERS) {
             throw new DomainException("买家[" + customerId + "]待支付订单已达上限（" + MAX_PENDING_ORDERS + "笔），请先完成支付或取消");
         }

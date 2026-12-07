@@ -63,7 +63,7 @@ public class Inventory extends AggregateRoot<String> {
         if (quantity <= 0) {
             throw new DomainException("锁定数量必须为正数");
         }
-        if (hasActiveReservation(orderId)) {
+        if (reservationOf(orderId).isPresent()) {
             return;
         }
         if (available < quantity) {
@@ -103,11 +103,6 @@ public class Inventory extends AggregateRoot<String> {
             }
             reservation.markReleased();
         });
-    }
-
-    private boolean hasActiveReservation(String orderId) {
-        return reservations.stream()
-                .anyMatch(r -> r.getOrderId().equals(orderId) && r.getStatus() != ReservationStatus.RELEASED);
     }
 
     private Optional<InventoryReservation> activeReservationOf(String orderId) {

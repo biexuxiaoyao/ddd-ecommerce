@@ -1,5 +1,6 @@
 package com.example.dddecommerce.domain.order;
 
+import com.example.dddecommerce.domain.shared.DomainException;
 import com.example.dddecommerce.domain.shared.model.Address;
 
 import java.time.Instant;
@@ -23,6 +24,9 @@ public class OrderFactory {
     public Order create(String customerId, Address shippingAddress, List<OrderItemData> itemData) {
         if (itemData == null || itemData.isEmpty()) {
             throw new EmptyOrderException("订单至少要有一个订单项");
+        }
+        if (itemData.stream().map(OrderItemData::skuId).distinct().count() != itemData.size()) {
+            throw new DomainException("同一订单不能包含重复的 SKU");
         }
         List<OrderItem> items = itemData.stream().map(OrderItem::new).toList();
         Order order = new Order(OrderId.generate(), customerId, items, shippingAddress);

@@ -44,13 +44,18 @@ public class OrderRepositoryImpl implements OrderRepository {
     }
 
     @Override
+    public Optional<Order> findForUpdate(OrderId id) {
+        return jpa.findForUpdate(id.value()).map(OrderConverter::toAggregate);
+    }
+
+    @Override
     public List<Order> findByCustomer(String customerId) {
         return jpa.findByCustomerIdOrderByCreatedAtDesc(customerId).stream()
                 .map(OrderConverter::toAggregate).toList();
     }
 
     @Override
-    public long countByCustomerAndStatus(String customerId, OrderStatus status) {
-        return jpa.countByCustomerIdAndStatus(customerId, status);
+    public long countByCustomerAndStatuses(String customerId, List<OrderStatus> statuses) {
+        return jpa.countByCustomerIdAndStatusIn(customerId, statuses);
     }
 }

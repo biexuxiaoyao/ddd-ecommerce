@@ -18,13 +18,15 @@ export AI_MODEL=qwen2.5:0.5b
 export SPRING_AI_OPENAI_BASE_URL=http://localhost:11434
 export SPRING_AI_OPENAI_API_KEY=ollama
 export SPRING_PROFILES_ACTIVE=postgres
+export POSTGRES_URL=jdbc:postgresql://127.0.0.1:5432/ddd_ecommerce_dev
+export POSTGRES_USER=ddd_ecommerce_dev
 export POSTGRES_PASSWORD='***'
 mvn spring-boot:run -pl ddd-ecommerce-bootstrap
 ```
 
 ## 2. 数据库验证
 
-- `application-postgres.yml` 启用 PostgreSQL，`ddl-auto=update`；
+- 当时使用 PostgreSQL 的 `ddl-auto=update` 完成首次启动。当前 profile 由 Flyway 迁移并使用 `ddl-auto=validate` 校验，开发库初始化见 [README](../../README.md#postgresql-开发与测试隔离)。
 - 创建商品 `P4` 后重启应用，`GET /api/products/P4` 仍可查到，`t_product` 行数一致；
 - 说明：AI 草稿仓储仍是内存实现（教学取舍），重启丢失；生产应替换 JPA 并加审计表。
 

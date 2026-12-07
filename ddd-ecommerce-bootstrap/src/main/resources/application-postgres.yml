@@ -1,15 +1,23 @@
-# 真实数据库验证 profile（默认仍使用 H2 内存库）
-# 启动：SPRING_PROFILES_ACTIVE=postgres POSTGRES_PASSWORD=... mvn spring-boot:run
+# PostgreSQL profile. Select the environment database and role explicitly.
 spring:
+  flyway:
+    enabled: true
+    baseline-version: 1
+    baseline-on-migrate: false
+    clean-disabled: true
   datasource:
-    url: ${POSTGRES_URL:jdbc:postgresql://localhost:5432/ddd_ecommerce}
+    url: ${POSTGRES_URL}
     driver-class-name: org.postgresql.Driver
-    username: ${POSTGRES_USER:world_engine}
-    password: ${POSTGRES_PASSWORD:}
+    username: ${POSTGRES_USER}
+    password: ${POSTGRES_PASSWORD}
   jpa:
     hibernate:
-      ddl-auto: update   # 演示用；生产应使用 validate + Flyway/Liquibase
+      ddl-auto: validate
     show-sql: false
   h2:
     console:
       enabled: false
+
+app:
+  demo:
+    seed: false

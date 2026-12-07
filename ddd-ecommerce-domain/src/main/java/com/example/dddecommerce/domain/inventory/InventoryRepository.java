@@ -8,8 +8,12 @@ public interface InventoryRepository {
 
     Optional<Inventory> findBySkuId(String skuId);
 
+    Optional<Inventory> findBySkuIdForUpdate(String skuId);
+
     void save(Inventory inventory);
 
-    /** 查找某订单占用过的所有库存聚合（取消订单时释放库存用）。 */
-    List<Inventory> findByOrderId(String orderId);
+    /** 原子预占，重复订单项复用已有记录。 */
+    void reserve(String orderId, SkuQuantity item);
+
+    List<String> findSkuIdsByOrderId(String orderId);
 }

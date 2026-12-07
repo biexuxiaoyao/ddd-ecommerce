@@ -23,7 +23,8 @@ public final class PaymentConverter {
 
     public static Payment toAggregate(PaymentPO po) {
         return Payment.reconstitute(po.getPaymentNo(), po.getOrderId(), Money.of(po.getAmount()),
-                po.getChannel(), po.getStatus(), po.getThirdPartyTxnNo(), po.getPaidAt(), po.getRefundedAt());
+                po.getChannel(), po.getStatus(), po.getThirdPartyTxnNo(), po.getRefundTxnNo(),
+                po.getPaidAt(), po.getRefundedAt(), po.getDispatchAfter());
     }
 
     private static void copyScalars(Payment payment, PaymentPO po) {
@@ -32,7 +33,9 @@ public final class PaymentConverter {
         po.setChannel(payment.getChannel());
         po.setStatus(payment.getStatus());
         po.setThirdPartyTxnNo(payment.getThirdPartyTxnNo());
+        po.setRefundTxnNo(payment.getRefundTxnNo());
         po.setPaidAt(payment.getPaidAt());
         po.setRefundedAt(payment.getRefundedAt());
+        po.setDispatchAfter(payment.getDispatchAfter());
     }
 }

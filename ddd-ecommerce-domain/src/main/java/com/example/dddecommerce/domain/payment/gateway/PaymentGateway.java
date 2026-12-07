@@ -1,5 +1,7 @@
 package com.example.dddecommerce.domain.payment.gateway;
 
+import java.util.Optional;
+
 /**
  * 支付网关端口（Port）—— 防腐层的接口声明在领域层、适配器实现在基础设施层。
  *
@@ -10,8 +12,14 @@ package com.example.dddecommerce.domain.payment.gateway;
  */
 public interface PaymentGateway {
 
-    /** 渠道支付。 */
+    /**
+     * 渠道支付。适配器必须把 paymentNo 作为跨进程、跨重试的渠道幂等键传递。
+     * 同一支付号的重复请求复用原渠道结果。
+     */
     PaymentGatewayResponse pay(PaymentGatewayRequest request);
+
+    /** 查询已明确的渠道结果。查无终态返回空，查询本身超时抛出 PaymentResultUnknownException。 */
+    Optional<PaymentGatewayResponse> query(PaymentGatewayRequest request);
 
     /** 渠道退款。 */
     PaymentGatewayResponse refund(PaymentGatewayRequest request);

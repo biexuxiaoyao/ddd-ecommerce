@@ -8,6 +8,7 @@ import com.example.dddecommerce.domain.inventory.Inventory;
 import com.example.dddecommerce.domain.inventory.InventoryRepository;
 import com.example.dddecommerce.domain.shared.model.Money;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +19,7 @@ import java.util.List;
  * 演示数据初始化：内置 3 个商品 + SKU + 库存，启动后即可跑通全流程。
  */
 @Component
+@ConditionalOnProperty(name = "app.demo.seed", havingValue = "true", matchIfMissing = true)
 @RequiredArgsConstructor
 public class DemoDataInitializer implements CommandLineRunner {
 

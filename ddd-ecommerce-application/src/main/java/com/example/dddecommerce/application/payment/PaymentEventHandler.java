@@ -3,6 +3,7 @@ package com.example.dddecommerce.application.payment;
 import com.example.dddecommerce.domain.order.event.OrderCancelledEvent;
 import com.example.dddecommerce.domain.payment.Payment;
 import com.example.dddecommerce.domain.payment.PaymentStatus;
+import com.example.dddecommerce.domain.shared.DomainException;
 import com.example.dddecommerce.domain.payment.PaymentRepository;
 import com.example.dddecommerce.domain.payment.gateway.PaymentGateway;
 import com.example.dddecommerce.domain.payment.gateway.PaymentGatewayRequest;
@@ -31,14 +32,15 @@ public class PaymentEventHandler {
     @EventListener
     @Transactional
     public void on(OrderCancelledEvent event) {
-        paymentRepository.findByOrderId(event.getOrderId()).ifPresent(payment -> {
-            if (payment.getStatus() == PaymentStatus.SUCCESS) {
-                PaymentGatewayResponse response = paymentGateway.refund(new PaymentGatewayRequest(
-                        payment.getId(), payment.getAmount(), payment.getChannel(), "订单取消退款"));
-                payment.markRefunded(response.transactionNo());
-                paymentRepository.save(payment);
-                domainEventPublisher.publishAll(payment.pullDomainEvents());
+        paymentRepository.findByOrderIdAndStatus(event.getOrderId(), PaymentStatus.SUCCESS).ifPresent(payment -> {
+            PaymentGatewayResponse response = paymentGateway.refund(new PaymentGatewayRequest(
+                    payment.getId(), payment.getAmount(), payment.getChannel(), "订单取消退款"));
+            if (!response.success()) {
+                throw new DomainException("渠道退款失败：" + response.message());
             }
+            payment.markRefunded(response.transactionNo());
+            paymentRepository.save(payment);
+            domainEventPublisher.publishAll(payment.pullDomainEvents());
         });
     }
 }

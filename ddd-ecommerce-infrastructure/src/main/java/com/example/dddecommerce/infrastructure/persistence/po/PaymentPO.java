@@ -44,6 +44,10 @@ public class PaymentPO {
     @Column(name = "third_party_txn_no", length = 64)
     private String thirdPartyTxnNo;
 
+    @Column(name = "refund_txn_no", length = 64)
+    private String refundTxnNo;
+
     private Instant paidAt;
     private Instant refundedAt;
+    private Instant dispatchAfter;
 }

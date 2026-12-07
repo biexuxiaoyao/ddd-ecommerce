@@ -1,5 +1,7 @@
 package com.example.dddecommerce.domain.payment;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 /** 支付单仓储接口。 */
@@ -9,5 +11,7 @@ public interface PaymentRepository {
 
     Optional<Payment> find(String paymentNo);
 
-    Optional<Payment> findByOrderId(String orderId);
+    List<Payment> findDispatchDue(Instant now, int limit);
+
+    Optional<Payment> findByOrderIdAndStatus(String orderId, PaymentStatus status);
 }

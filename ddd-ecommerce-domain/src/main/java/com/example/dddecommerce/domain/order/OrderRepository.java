@@ -18,7 +18,9 @@ public interface OrderRepository {
 
     Optional<Order> find(OrderId id);
 
+    Optional<Order> findForUpdate(OrderId id);
+
     List<Order> findByCustomer(String customerId);
 
-    long countByCustomerAndStatus(String customerId, OrderStatus status);
+    long countByCustomerAndStatuses(String customerId, List<OrderStatus> statuses);
 }

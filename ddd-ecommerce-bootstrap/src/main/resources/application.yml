@@ -2,6 +2,8 @@ server:
   port: 8080
 
 spring:
+  flyway:
+    enabled: false
   ai:
     # 关闭 OpenAI Starter 的自动装配：本项目按需手动构建 ChatClient，
     # 避免未配置 Key 时语音/图像等无关模型导致启动失败
@@ -33,6 +35,8 @@ spring:
       path: /h2-console
 
 logging:
+  pattern:
+    level: "%5p [traceId=%X{traceId:-}]"
   level:
     com.example.dddecommerce: INFO
 

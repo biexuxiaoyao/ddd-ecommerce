@@ -6,6 +6,8 @@ import com.example.dddecommerce.infrastructure.persistence.po.InventoryPO;
 import com.example.dddecommerce.infrastructure.persistence.po.InventoryReservationPO;
 
 import java.util.ArrayList;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /** 库存聚合 ↔ 库存 PO 转换器（含占用记录子表同步）。 */
 public final class InventoryConverter {
@@ -22,12 +24,19 @@ public final class InventoryConverter {
         return po;
     }
 
-    /** 库存数量与占用记录都会变化：全量同步（orphanRemoval 负责删除旧行）。 */
+    /** 保留已有预占记录的数据库标识。 */
     public static void copy(Inventory source, InventoryPO target) {
         copyScalars(source, target);
-        target.getReservations().clear();
-        target.getReservations().addAll(source.getReservations().stream()
-                .map(r -> toReservationPO(r, target)).toList());
+        var existing = target.getReservations().stream()
+                .collect(Collectors.toMap(InventoryReservationPO::getOrderId, Function.identity()));
+        for (InventoryReservation reservation : source.getReservations()) {
+            InventoryReservationPO row = existing.get(reservation.getOrderId());
+            if (row == null) {
+                target.getReservations().add(toReservationPO(reservation, target));
+            } else {
+                row.setStatus(reservation.getStatus());
+            }
+        }
     }
 
     public static Inventory toAggregate(InventoryPO po) {

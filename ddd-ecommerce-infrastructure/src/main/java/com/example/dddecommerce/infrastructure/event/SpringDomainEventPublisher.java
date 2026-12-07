@@ -3,6 +3,7 @@ package com.example.dddecommerce.infrastructure.event;
 import com.example.dddecommerce.domain.shared.event.DomainEvent;
 import com.example.dddecommerce.domain.shared.event.DomainEventPublisher;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
@@ -16,12 +17,14 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @RequiredArgsConstructor
+@Slf4j
 public class SpringDomainEventPublisher implements DomainEventPublisher {
 
     private final ApplicationEventPublisher applicationEventPublisher;
 
     @Override
     public void publish(DomainEvent event) {
+        log.debug("发布领域事件 eventType={} eventId={}", event.getClass().getSimpleName(), event.getEventId());
         applicationEventPublisher.publishEvent(event);
     }
 }

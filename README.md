@@ -246,7 +246,7 @@ graph LR
 | **聚合根（Aggregate Root）** | 聚合唯一入口，保护不变量 | `shared/AggregateRoot` 基类 | 基类统一实现"领域事件收集"（pull 模式） |
 | **实体（Entity）** | 有标识、有生命周期、按 ID 判等 | `order/OrderItem`、`catalog/Sku`、`inventory/InventoryReservation`、`cart/CartItem` | 基类 `shared/Entity` 用【类型+ID】实现 equals/hashCode |
 | **值对象（Value Object）** | 无标识、不可变、按属性判等 | `shared/model/Money`、`Address`、`Quantity`；各上下文的 `OrderId/ProductId/SkuId/ProductSnapshot` | Money 用 record + 紧凑构造器规范化精度，`"10.00" == "10.0"` |
-| **领域服务（Domain Service）** | 承载不属于单个聚合的领域逻辑 | `order/OrderDomainService`、`inventory/InventoryDomainService` | 库存领域服务实现**跨多个库存聚合**的 all-or-nothing 预检 |
+| **领域服务（Domain Service）** | 承载不属于单个聚合的领域逻辑 | `order/OrderDomainService`、`inventory/InventoryDomainService` | 按固定 SKU 顺序预占，多 SKU 在同一事务内提交 |
 | **领域事件（Domain Event）** | 已发生事实的命名（过去式） | `order/event/`、`payment/event/`、`catalog/event/` 共 9 个事件 | 聚合内收集 → 应用层保存后发布（pull 模式），防止未落库先广播 |
 | **仓储（Repository）** | 以聚合为单位的持久化抽象 | `order/OrderRepository` 等 5 个接口 + `infrastructure/repository/` 实现 | 购物车是内存实现、其余是 JPA 实现——**接口不变，实现可换** |
 | **工厂（Factory）** | 封装复杂聚合的创建 | `order/OrderFactory`、`catalog/ProductFactory`、`payment/PaymentFactory` | 创建事件由工厂触发注册；仓储走 `reconstitute()` 重建路径，**不触发事件** |
@@ -266,7 +266,7 @@ graph LR
 sequenceDiagram
     participant C as 客户端
     participant OC as OrderController<br/>(接口层)
-    participant OAS as OrderApplicationService<br/>(应用层)
+    participant OAS as OrderCheckout<br/>(应用层)
     participant ACL as ProductCatalogAdapter<br/>(防腐层)
     participant P as Product 聚合<br/>(商品上下文)
     participant F as OrderFactory<br/>(工厂)
@@ -275,7 +275,8 @@ sequenceDiagram
     participant IDS as InventoryDomainService<br/>(领域服务)
 
     C->>OC: POST /api/orders
-    OC->>OAS: placeOrder(PlaceOrderCommand)
+    OC->>OAS: placeOrder(命令, 可选 Idempotency-Key)
+    OAS->>OAS: 锁定买家记录，检查幂等回执
     OAS->>ACL: getSnapshot(productId, skuId)
     ACL->>P: 读商品聚合 + assertOnSale()
     P-->>ACL: ProductSnapshot(名称/价格快照)
@@ -286,37 +287,39 @@ sequenceDiagram
     OAS->>OAS: publishAll(order.pullDomainEvents())
     OAS->>IEH: OrderCreatedEvent(进程内同步, 同事务)
     IEH->>IDS: lockForOrder(orderId, SKU+数量)
-    IDS->>IDS: 跨聚合预检 → 锁定 → 保存
+    IDS->>IDS: 按 SKU 排序执行库存条件更新与新增预占
     Note over IDS: 库存不足→异常→整单回滚(强一致)
     OAS-->>OC: orderId
     OC-->>C: ApiResponse.ok(orderId)
 ```
 
-### 6.2 支付（事件链编排跨上下文协作）
+### 6.2 支付（先取得支付资格，再调用渠道）
 
 ```mermaid
 sequenceDiagram
     participant C as 客户端
-    participant PAS as PaymentApplicationService<br/>(支付上下文)
-    participant GW as MockPaymentGateway<br/>(防腐层)
-    participant PR as PaymentRepository
-    participant OEH as OrderEventHandler<br/>(订单事件监听)
-    participant IEH as InventoryEventHandler<br/>(库存事件监听)
+    participant PAS as PaymentApplicationService
+    participant PT as PaymentTransactions
+    participant GW as MockPaymentGateway
+    participant OEH as OrderEventHandler
+    participant IEH as InventoryEventHandler
 
     C->>PAS: POST /api/payments (orderId, channel)
-    PAS->>PAS: 校验订单为"待支付"<br/>(只读订单数据, 不修改订单聚合)
-    PAS->>GW: pay(PaymentGatewayRequest)
-    GW-->>PAS: PaymentGatewayResponse(第三方交易号)
-    PAS->>PAS: payment.markSuccess() → 注册 PaymentSucceededEvent
-    PAS->>PR: save(payment)
-    PAS->>PAS: 发布 PaymentSucceededEvent
-    PAS->>OEH: 监听到事件
-    OEH->>OEH: order.markPaid() → save → 发布 OrderPaidEvent
-    OEH->>IEH: 监听到 OrderPaidEvent
-    IEH->>IEH: inventory.deduct() 锁定→扣减
+    PAS->>PT: prepare，按订单取得数据库行锁
+    PT-->>PAS: 提交支付号和 PAYMENT_PENDING
+    PAS->>GW: pay(paymentNo)，无数据库事务
+    GW-->>PAS: 成功与渠道流水号
+    PAS->>PT: complete，重新锁订单并保存支付结果
+    PT->>OEH: PaymentSucceededEvent
+    OEH->>IEH: 订单变为 PAID，发布 OrderPaidEvent
+    IEH->>IEH: 预占转为扣减
+    PT-->>PAS: 提交支付单、订单和库存
+    PAS-->>C: 返回支付结果
 ```
 
-> 学习要点：支付上下文**从不修改订单聚合**，只发事件；订单状态由订单上下文自己变更。这就是"聚合是事务边界，跨聚合靠事件"。
+- 重复提交相同渠道的支付请求复用原支付号。待确认时先查询原渠道结果。查不到终态且派发租约到期时，重试会沿用原支付号。状态明确为失败后可以发起新支付。
+- 支付资格事务同时保存 30 秒派发租约。定时任务每隔 5 秒扫描一批待恢复支付，按订单行锁重新取得资格后先查询再派发，收敛渠道尚未调用或结果未写回的情况。
+- 订单处于 `PAYMENT_PENDING` 时拒绝取消，先确认支付结果。模拟渠道在当前 JVM 内保存结果。真实渠道适配器必须支持同一 `paymentNo` 跨进程幂等。
 
 ### 6.3 取消订单（补偿/逆向流程，多订阅者）
 
@@ -375,8 +378,8 @@ private final Money unitPrice;     // 快照：下单时刻的成交价
 ### 7.2 聚合 = 事务边界；跨聚合协作 = 领域事件
 
 - 下单事务内：保存 Order → 发布 OrderCreatedEvent → **同事务**内库存锁定（进程内同步事件=强一致，库存不足整单回滚）。
-- 支付链：PaymentSucceeded → markPaid → OrderPaid → 库存扣减，全在一个事务中完成。
-- **微服务演进路径**：把 `SpringDomainEventPublisher` 换成 MQ 实现 + `@TransactionalEventListener(AFTER_COMMIT)` + 消费端幂等（本案例的库存占用记录就是幂等设计的示范），即得到最终一致。
+- 支付资格和确认结果分别提交。确认事务里依次保存支付、标记订单已支付和扣减库存。
+- **微服务演进路径**：把事务内需要跨服务投递的事件写入 Outbox，由投递器发送到 MQ。消费者持久化去重并校验业务状态。
 
 ### 7.3 充血模型 vs 贫血模型（对比）
 
@@ -439,20 +442,42 @@ public interface PaymentGateway {
 ## 8. 测试策略
 
 ```bash
-mvn test    # 56 个用例：37 领域 + 10 应用 + 9 基础设施，全部离线、毫秒级
+mvn test    # 领域单测、应用单测和 H2 并发集成测试
 ```
 
 | 测试类 | 覆盖内容 |
 |---|---|
 | `MoneyTest` | 值对象语义：按值判等、不可变、运算 |
 | `OrderTest` | 聚合不变量、状态机守卫、事件注册与 pull 清空、取消规约（注入固定 Clock） |
-| `InventoryTest` | 锁定/扣减/释放、幂等性、**领域服务跨 SKU 的原子预检**（用内存假仓储） |
+| `InventoryTest` | 锁定、扣减、释放和重复事件语义 |
+| `CheckoutConcurrencyTest` | 抢购、库存回滚、下单与支付幂等、支付超时、HTTP 追踪、事务传播 |
 | `CartTest` | 同 SKU 合并、上限校验、金额汇总 |
 | `CopyDraftTest` / `CopyPolicyTest` | AI 文案状态机、置信度不变量、价格/绝对化用语/联系方式合规 |
 | `ProductCopyApplicationServiceTest` | 生成编排：违规不落库、低置信度拒绝、审核事件 |
 | `CopyPayloadParserTest` 等 | 模型输出解析：Markdown 围栏、脏 JSON、越界字段 |
 
-> 学习要点：`InventoryTest.FakeInventoryRepository` 证明了领域层不依赖任何持久化框架——接口一换，测试里就能用最朴素的 HashMap。这是检验"领域是否纯净"的试金石。
+### 并发实验和观测
+
+- `POST /api/orders` 支持可选的 `Idempotency-Key`。同一买家用原请求重试会收到原订单号。同一键用于不同请求时返回 HTTP 409。提交后的订单号会与库存预占一起持久化。
+- 响应的 `X-Trace-Id` 对应请求日志中的 `traceId`。调高 `com.example.dddecommerce.infrastructure.event` 的日志级别到 DEBUG，可跟踪同步领域事件的类型和 ID。
+- 本地演示可加 `--management.endpoints.web.exposure.include=health,metrics` 启动，然后查看 `/actuator/metrics/commerce.checkout` 和 `/actuator/metrics/commerce.payment`。指标按有限的 outcome 分类。下单创建和支付成功在各自事务提交后计数。
+
+### PostgreSQL 开发与测试隔离
+
+本地电商开发库为 `ddd_ecommerce_dev`，使用项目专用角色。切换 `postgres` profile 时，显式设置 `POSTGRES_URL`、`POSTGRES_USER` 和 `POSTGRES_PASSWORD`，密码从本地凭据管理器读取。该 profile 先执行 Flyway 迁移，再由 Hibernate 校验表结构，商品演示数据默认关闭。新建空的 dev 库后可加 `--app.demo.seed=true` 初始化演示商品。
+
+已有用 Hibernate 建表的电商数据库，先在隔离副本验证迁移并备份原库。首次接入 Flyway 时显式加 `--spring.flyway.baseline-on-migrate=true`，将旧结构登记为 V1，再执行 V2 和 V3。基线登记会检查电商基础表，普通启动保持此开关关闭。V2 更新订单状态约束及库存预占唯一约束，V3 增加支付派发租约。
+
+默认测试使用独立 H2 内存库。验证 PostgreSQL 时，先启动可丢弃的专用测试库。测试启动时会检查目标库名，只接受 `ddd_ecommerce_test` 或带下划线后缀的同项目测试库。测试会按 `create-drop` 重建该库的应用表。
+
+```bash
+mvn test -Dtest=CheckoutConcurrencyTest -Dsurefire.failIfNoSpecifiedTests=false \
+    -Dddd.test.jdbc-driver=org.postgresql.Driver \
+    -Dddd.test.jdbc-url=jdbc:postgresql://127.0.0.1:5432/ddd_ecommerce_test \
+    -Dddd.test.jdbc-user=checkout_test -Dddd.test.jdbc-password="$CHECKOUT_TEST_DB_PASSWORD"
+```
+
+迁移已有 PostgreSQL 数据时，若存在重复的 `(order_id, sku_id)`，V2 会失败并回滚。对照订单明细和库存账处理旧数据后再迁移。
 
 ---
 
@@ -477,7 +502,7 @@ ddd-ecommerce/
 │       │   └── Product(聚合根) Sku(实体) ProductFactory ...
 │       ├── inventory/                         # 库存上下文
 │       │   ├── Inventory(聚合根) InventoryReservation(实体)
-│       │   └── InventoryDomainService(跨聚合预检) / SkuQuantity
+│       │   └── InventoryDomainService(按 SKU 顺序预占) / SkuQuantity
 │       ├── cart/                              # 购物车上下文
 │       │   └── Cart(聚合根) CartItem(实体) CartRepository
 │       └── payment/                           # 支付上下文（通用域）
@@ -543,9 +568,9 @@ ddd-ecommerce/
 2. **优惠券/营销上下文**：下单命令接入优惠券，订单总价 = 商品小计 - 优惠（练习领域服务 + 快照）。
 3. **超时关单**：用 Spring `@Scheduled` 扫描超时待支付订单并自动取消（练习定时任务复用领域事件链）。
 4. **购物车 Redis 化**：给 `CartRepository` 写一个 Redis 实现（练习"接口不变、实现替换"）。
-5. **事件异步化**：把 `SpringDomainEventPublisher` 换成 `@TransactionalEventListener(AFTER_COMMIT)`，体会强一致→最终一致的差异与幂等必要性。
+5. **事件异步化**：对照同步监听、提交后监听和 Outbox，模拟提交成功但消息发送前进程退出。
 6. **接入真实支付渠道**：为 `PaymentGateway` 写一个沙箱环境的支付宝适配器（练习防腐层真实落地）。
-7. **乐观锁**：给 `InventoryPO` 加 `@Version` 字段，体会聚合并发控制（配合"预检+保存"理解为什么还需要版本号）。
+7. **乐观锁**：在独立实验中用 `InventoryPO.@Version` 对照当前条件更新，比较热点下的冲突重试。
 8. **查询侧独立化**：为订单列表建一张读表/ES 索引，由领域事件驱动同步（练习 CQRS 读写分离）。
 9. **事件溯源（Event Sourcing）**：尝试用"事件流重建聚合"替代 `reconstitute`（进阶，理解为什么订单天然适合事件溯源）。
 10. **拆微服务**：把 inventory、payment 拆成独立 Spring Boot 应用，事件改 RocketMQ/Kafka 传输（练习上下文物理隔离 + Saga 补偿）。
@@ -587,7 +612,7 @@ curl -X POST localhost:8080/api/ai/after-sales/suggestions \
 **面试可讲**：为什么 AI 不进领域层、为什么草稿要建聚合、为什么提示词不能替代领域校验、503/422/400 如何分级。
 **本地真实验证**：已用本机 Ollama（qwen2.5:0.5b）与 Docker PostgreSQL 跑通真实链路，
 记录见 [docs/ai/04-local-verification.md](docs/ai/04-local-verification.md)。
-PostgreSQL 为可选 profile：`SPRING_PROFILES_ACTIVE=postgres POSTGRES_PASSWORD=...`。
+PostgreSQL 为可选 profile。启用时按上面的开发与测试隔离说明指定连接参数。
 
 
 ---

@@ -2,7 +2,9 @@ package com.example.dddecommerce.interfaces.web;
 
 import com.example.dddecommerce.application.ai.AiOutputInvalidException;
 import com.example.dddecommerce.application.ai.AiUnavailableException;
+import com.example.dddecommerce.application.order.CheckoutConflictException;
 import com.example.dddecommerce.domain.shared.DomainException;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -13,7 +15,14 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
  * 业务异常统一 400；领域层的语义在此处才被翻译成协议细节。
  */
 @RestControllerAdvice
+@Slf4j
 public class GlobalExceptionHandler {
+
+    @ExceptionHandler(CheckoutConflictException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ApiResponse<Void> handleCheckoutConflict(CheckoutConflictException e) {
+        return ApiResponse.fail(e.getMessage());
+    }
 
     @ExceptionHandler(DomainException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
@@ -38,6 +47,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(Exception.class)
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     public ApiResponse<Void> handleUnexpected(Exception e) {
-        return ApiResponse.fail("服务器内部错误: " + e.getMessage());
+        log.error("请求处理失败", e);
+        return ApiResponse.fail("服务器内部错误");
     }
 }

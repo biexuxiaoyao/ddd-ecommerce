@@ -50,6 +50,11 @@ public class DomainModelConfiguration {
     }
 
     @Bean
+    public Clock paymentClock() {
+        return Clock.systemUTC();
+    }
+
+    @Bean
     public PaymentFactory paymentFactory() {
         return new PaymentFactory();
     }
