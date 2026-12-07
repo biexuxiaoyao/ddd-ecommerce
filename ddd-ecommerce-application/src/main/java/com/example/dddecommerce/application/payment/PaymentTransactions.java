@@ -71,7 +71,7 @@ class PaymentTransactions {
 
     @Transactional(readOnly = true)
     public List<Payment> duePayments() {
-        return payments.findDispatchDue(clock.instant(), RECOVERY_BATCH_SIZE);
+        return payments.findDispatchDue(PaymentStatus.CREATED, clock.instant(), RECOVERY_BATCH_SIZE);
     }
 
     /** 同一订单行串行化重试派发；支付号在首次准备事务中分配。 */
@@ -80,11 +80,42 @@ class PaymentTransactions {
         Order order = lockOrder(attempt.getOrderId());
         Payment payment = find(attempt.getId());
         boolean claimed = order.getStatus() == OrderStatus.PAYMENT_PENDING
+                && payment.getStatus() == PaymentStatus.CREATED
                 && payment.claimDispatch(clock.instant(), DISPATCH_LEASE);
         if (claimed) {
             payments.save(payment);
         }
         return new Preparation(payment, claimed);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Payment> dueRefunds() {
+        return payments.findDispatchDue(PaymentStatus.REFUND_PENDING, clock.instant(), RECOVERY_BATCH_SIZE);
+    }
+
+    @Transactional
+    public boolean claimRefund(Payment attempt) {
+        Order order = lockOrder(attempt.getOrderId());
+        Payment payment = find(attempt.getId());
+        if (order.getStatus() != OrderStatus.CANCELLED || payment.getStatus() != PaymentStatus.REFUND_PENDING
+                || !payment.claimDispatch(clock.instant(), DISPATCH_LEASE)) {
+            return false;
+        }
+        payments.save(payment);
+        return true;
+    }
+
+    @Transactional
+    public boolean completeRefund(Payment attempt, String transactionNo) {
+        lockOrder(attempt.getOrderId());
+        Payment payment = find(attempt.getId());
+        if (payment.getStatus() != PaymentStatus.REFUND_PENDING) {
+            return false;
+        }
+        payment.markRefunded(transactionNo);
+        payments.save(payment);
+        events.publishAll(payment.pullDomainEvents());
+        return true;
     }
 
     private Payment find(String paymentNo) {

@@ -1,0 +1,15 @@
+server:
+  address: 127.0.0.1
+  port: 8091
+
+spring:
+  application:
+    name: ecommerce-payment-provider
+  datasource:
+    url: "${PAYMENT_PROVIDER_DB_URL:jdbc:h2:file:./.payment-provider-dev/ledger;DB_CLOSE_ON_EXIT=FALSE}"
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  sql:
+    init:
+      mode: always

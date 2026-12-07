@@ -3,6 +3,7 @@ package com.example.dddecommerce.infrastructure.acl;
 import com.example.dddecommerce.domain.payment.gateway.PaymentGateway;
 import com.example.dddecommerce.domain.payment.gateway.PaymentGatewayRequest;
 import com.example.dddecommerce.domain.payment.gateway.PaymentGatewayResponse;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.util.Optional;
@@ -11,6 +12,7 @@ import java.util.concurrent.ConcurrentMap;
 
 /** 用 JVM 内的记录模拟可按商户支付号查询的支付渠道。 */
 @Component
+@ConditionalOnProperty(name = "app.payment.gateway", havingValue = "mock", matchIfMissing = true)
 public class MockPaymentGateway implements PaymentGateway {
 
     private final ConcurrentMap<String, PaymentGatewayResponse> payments = new ConcurrentHashMap<>();

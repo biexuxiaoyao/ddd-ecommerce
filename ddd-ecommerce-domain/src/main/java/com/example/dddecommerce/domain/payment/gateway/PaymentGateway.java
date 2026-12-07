@@ -21,6 +21,6 @@ public interface PaymentGateway {
     /** 查询已明确的渠道结果。查无终态返回空，查询本身超时抛出 PaymentResultUnknownException。 */
     Optional<PaymentGatewayResponse> query(PaymentGatewayRequest request);
 
-    /** 渠道退款。 */
+    /** 同一支付号的退款重试必须复用原退款结果。 */
     PaymentGatewayResponse refund(PaymentGatewayRequest request);
 }

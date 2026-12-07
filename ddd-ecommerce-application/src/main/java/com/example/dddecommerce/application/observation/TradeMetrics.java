@@ -14,6 +14,14 @@ public class TradeMetrics {
         registry.counter("commerce.checkout", "outcome", outcome).increment();
     }
 
+    public void paymentRequest(String outcome) {
+        registry.counter("commerce.payment.requests", "outcome", outcome).increment();
+    }
+
+    public void refundSucceeded() {
+        registry.counter("commerce.refund", "outcome", "succeeded").increment();
+    }
+
     public void payment(String outcome) {
         registry.counter("commerce.payment", "outcome", outcome).increment();
     }

@@ -8,6 +8,7 @@ import com.example.dddecommerce.domain.payment.gateway.PaymentGateway;
 import com.example.dddecommerce.domain.payment.gateway.PaymentGatewayRequest;
 import com.example.dddecommerce.domain.payment.gateway.PaymentGatewayResponse;
 import com.example.dddecommerce.domain.payment.gateway.PaymentResultUnknownException;
+import com.example.dddecommerce.domain.shared.DomainException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -26,13 +27,23 @@ public class PaymentApplicationService {
     /** 支付资格先提交，渠道调用期间不占用数据库事务。 */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public PaymentDTO executePayment(PayOrderCommand command) {
-        var preparation = transactions.prepare(command);
-        Payment payment = preparation.payment();
-        if (!preparation.shouldCallChannel()) {
-            metrics.payment("replayed");
-            return recover(payment, false);
+        try {
+            var preparation = transactions.prepare(command);
+            Payment payment = preparation.payment();
+            PaymentDTO result = preparation.shouldCallChannel() ? dispatch(payment) : recover(payment, false);
+            metrics.paymentRequest(switch (PaymentStatus.valueOf(result.status())) {
+                case SUCCESS -> "succeeded";
+                case FAILED -> "failed";
+                default -> "pending";
+            });
+            return result;
+        } catch (DomainException exception) {
+            metrics.paymentRequest("rejected");
+            throw exception;
+        } catch (RuntimeException exception) {
+            metrics.paymentRequest("error");
+            throw exception;
         }
-        return dispatch(payment);
     }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -49,12 +60,37 @@ public class PaymentApplicationService {
         }
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public void recoverDueRefunds() {
+        for (Payment payment : transactions.dueRefunds()) {
+            try {
+                if (transactions.claimRefund(payment)) {
+                    refund(payment);
+                }
+            } catch (PaymentResultUnknownException exception) {
+                log.warn("退款结果待确认 orderId={} paymentNo={}", payment.getOrderId(), payment.getId());
+            } catch (RuntimeException exception) {
+                log.error("恢复退款失败 orderId={} paymentNo={}", payment.getOrderId(), payment.getId(), exception);
+            }
+        }
+    }
+
+    private void refund(Payment payment) {
+        var response = gateway.refund(requestFor(payment));
+        if (!response.success()) {
+            log.warn("渠道退款未完成 orderId={} paymentNo={}", payment.getOrderId(), payment.getId());
+            return;
+        }
+        if (transactions.completeRefund(payment, response.transactionNo())) {
+            metrics.refundSucceeded();
+        }
+    }
+
     private PaymentDTO dispatch(Payment payment) {
         PaymentGatewayResponse response;
         try {
             response = gateway.pay(requestFor(payment));
         } catch (PaymentResultUnknownException exception) {
-            metrics.payment("pending");
             log.warn("支付结果待确认 orderId={} paymentNo={}", payment.getOrderId(), payment.getId());
             return PaymentDTO.from(payment);
         }

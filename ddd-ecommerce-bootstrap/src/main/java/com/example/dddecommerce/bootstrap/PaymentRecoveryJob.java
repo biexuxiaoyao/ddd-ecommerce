@@ -20,5 +20,6 @@ public class PaymentRecoveryJob {
     @Scheduled(fixedDelayString = "${app.payment.recovery.delay-ms:5000}")
     public void reconcile() {
         payments.recoverDuePayments();
+        payments.recoverDueRefunds();
     }
 }

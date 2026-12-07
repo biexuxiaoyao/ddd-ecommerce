@@ -78,7 +78,7 @@ public class OrderApplicationService {
         orderDomainService.assertCancellable(order);
         order.cancel(reason);
         orderRepository.save(order);
-        // OrderCancelledEvent → 库存上下文释放库存、支付上下文发起退款（补偿流程）
+        // 同事务释放库存并登记退款意图。
         domainEventPublisher.publishAll(order.pullDomainEvents());
     }
 

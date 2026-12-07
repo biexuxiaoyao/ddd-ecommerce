@@ -38,8 +38,8 @@ public class PaymentRepositoryImpl implements PaymentRepository {
     }
 
     @Override
-    public List<Payment> findDispatchDue(Instant now, int limit) {
-        return jpa.findDispatchDue(now, PageRequest.of(0, limit)).stream()
+    public List<Payment> findDispatchDue(PaymentStatus status, Instant now, int limit) {
+        return jpa.findDispatchDue(status, now, PageRequest.of(0, limit)).stream()
                 .map(PaymentConverter::toAggregate).toList();
     }
 

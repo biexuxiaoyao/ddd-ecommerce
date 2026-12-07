@@ -6,4 +6,8 @@ public class PaymentResultUnknownException extends RuntimeException {
     public PaymentResultUnknownException(String message) {
         super(message);
     }
+
+    public PaymentResultUnknownException(String message, Throwable cause) {
+        super(message, cause);
+    }
 }

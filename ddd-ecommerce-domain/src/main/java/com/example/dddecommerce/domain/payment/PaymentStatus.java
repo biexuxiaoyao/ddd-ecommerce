@@ -6,6 +6,7 @@ public enum PaymentStatus {
     CREATED("支付处理中"),
     SUCCESS("支付成功"),
     FAILED("支付失败"),
+    REFUND_PENDING("退款处理中"),
     REFUNDED("已退款");
 
     private final String description;

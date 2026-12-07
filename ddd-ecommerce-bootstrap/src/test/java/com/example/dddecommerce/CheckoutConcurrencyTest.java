@@ -285,19 +285,39 @@ class CheckoutConcurrencyTest {
         var paid = payments.executePayment(command);
         assertThat(paid.status()).isEqualTo("SUCCESS");
         assertThat(paid.paymentNo()).isNotEqualTo(failed.paymentNo());
-        gateway.rejectRefund = true;
-        assertThatThrownBy(() -> orders.cancelOrder(orderId, "取消"))
-                .isInstanceOf(DomainException.class).hasMessageContaining("退款失败");
-        assertThat(count("SELECT count(*) FROM t_order WHERE status = 'PAID'")).isEqualTo(1);
-        assertThat(stock("S1", "available")).isEqualTo(49);
-
-        gateway.rejectRefund = false;
         orders.cancelOrder(orderId, "取消");
-        assertThat(gateway.refundedPaymentNo).isEqualTo(paid.paymentNo());
+        assertThat(count("SELECT count(*) FROM t_order WHERE status = 'CANCELLED'")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM t_payment WHERE status = 'REFUND_PENDING'")).isEqualTo(1);
+        assertThat(gateway.refunds).isEmpty();
+        assertThat(stock("S1", "available")).isEqualTo(50);
+
+        gateway.loseRefundResponse = true;
+        payments.recoverDueRefunds();
+        assertThat(gateway.refunds).containsOnlyKeys(paid.paymentNo());
+        assertThat(count("SELECT count(*) FROM t_payment WHERE status = 'REFUND_PENDING'")).isEqualTo(1);
+
+        gateway.loseRefundResponse = false;
+        jdbc.update("UPDATE t_payment SET dispatch_after = NULL WHERE payment_no = ?", paid.paymentNo());
+        payments.recoverDueRefunds();
+        assertThat(gateway.refundCalls.get()).isEqualTo(2);
+        assertThat(gateway.refunds).containsOnlyKeys(paid.paymentNo());
         assertThat(count("SELECT count(*) FROM t_payment WHERE status = 'REFUNDED'")).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT third_party_txn_no FROM t_payment WHERE payment_no = ?",
                 String.class, paid.paymentNo())).isEqualTo(paid.thirdPartyTxnNo());
-        assertThat(stock("S1", "available")).isEqualTo(50);
+    }
+
+    @Test
+    void 支付拒绝只计入请求指标_不改变已提交支付结果计数() {
+        var requests = metrics.counter("commerce.payment.requests", "outcome", "rejected");
+        var succeeded = metrics.counter("commerce.payment", "outcome", "succeeded");
+        double rejectedBefore = requests.count();
+        double succeededBefore = succeeded.count();
+
+        assertThatThrownBy(() -> payments.executePayment(new PayOrderCommand("ORD-NOT-FOUND", "ALIPAY")))
+                .isInstanceOf(DomainException.class);
+
+        assertThat(requests.count()).isEqualTo(rejectedBefore + 1);
+        assertThat(succeeded.count()).isEqualTo(succeededBefore);
     }
 
     @Test
@@ -489,14 +509,15 @@ class CheckoutConcurrencyTest {
 
     static class TestGateway implements PaymentGateway {
         final AtomicInteger payCalls = new AtomicInteger();
+        final AtomicInteger refundCalls = new AtomicInteger();
+        final ConcurrentHashMap<String, String> refunds = new ConcurrentHashMap<>();
         final ConcurrentHashMap<String, PaymentGatewayResponse> responses = new ConcurrentHashMap<>();
         volatile CountDownLatch entered;
         volatile CountDownLatch allowResponse;
         volatile boolean block;
         volatile boolean loseResponse;
         volatile boolean reject;
-        volatile boolean rejectRefund;
-        volatile String refundedPaymentNo;
+        volatile boolean loseRefundResponse;
 
         void reset() {
             payCalls.set(0);
@@ -506,8 +527,9 @@ class CheckoutConcurrencyTest {
             block = false;
             loseResponse = false;
             reject = false;
-            rejectRefund = false;
-            refundedPaymentNo = null;
+            loseRefundResponse = false;
+            refundCalls.set(0);
+            refunds.clear();
         }
 
         @Override
@@ -539,11 +561,13 @@ class CheckoutConcurrencyTest {
 
         @Override
         public PaymentGatewayResponse refund(PaymentGatewayRequest request) {
-            if (rejectRefund) {
-                return PaymentGatewayResponse.failure("渠道拒绝退款");
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            refundCalls.incrementAndGet();
+            String transaction = refunds.computeIfAbsent(request.paymentNo(), paymentNo -> "REFUND-" + paymentNo);
+            if (loseRefundResponse) {
+                throw new PaymentResultUnknownException("退款渠道响应超时");
             }
-            refundedPaymentNo = request.paymentNo();
-            return PaymentGatewayResponse.success("REFUND-" + request.paymentNo());
+            return PaymentGatewayResponse.success(transaction);
         }
     }
 }

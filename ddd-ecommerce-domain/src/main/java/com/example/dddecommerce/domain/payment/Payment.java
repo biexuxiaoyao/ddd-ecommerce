@@ -66,7 +66,8 @@ public class Payment extends AggregateRoot<String> {
 
     /** 为同一支付号申请一次限时派发资格。 */
     public boolean claimDispatch(Instant now, Duration lease) {
-        if (status != PaymentStatus.CREATED || (dispatchAfter != null && dispatchAfter.isAfter(now))) {
+        if ((status != PaymentStatus.CREATED && status != PaymentStatus.REFUND_PENDING)
+                || (dispatchAfter != null && dispatchAfter.isAfter(now))) {
             return false;
         }
         dispatchAfter = now.plus(lease);
@@ -91,10 +92,17 @@ public class Payment extends AggregateRoot<String> {
         this.thirdPartyTxnNo = reason;
     }
 
-    /** 退款成功（订单取消的补偿流程）。 */
+    /** 取消订单的事务内保存退款意图。 */
+    public void requestRefund() {
+        assertStatusIs(PaymentStatus.SUCCESS, "只有支付成功的支付单可以申请退款");
+        this.status = PaymentStatus.REFUND_PENDING;
+        this.dispatchAfter = null;
+    }
+
     public void markRefunded(String refundTxnNo) {
-        assertStatusIs(PaymentStatus.SUCCESS, "只有支付成功的支付单可以退款");
+        assertStatusIs(PaymentStatus.REFUND_PENDING, "只有退款中的支付单可以确认退款");
         this.status = PaymentStatus.REFUNDED;
+        this.dispatchAfter = null;
         this.refundTxnNo = refundTxnNo;
         this.refundedAt = Instant.now();
         registerEvent(new PaymentRefundedEvent(orderId, paymentNo, amount, refundedAt));

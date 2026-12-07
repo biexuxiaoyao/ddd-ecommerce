@@ -54,5 +54,6 @@
         <module>ddd-ecommerce-infrastructure</module>
         <module>ddd-ecommerce-interfaces</module>
         <module>ddd-ecommerce-bootstrap</module>
+        <module>ddd-ecommerce-payment-provider</module>
     </modules>
 </project>

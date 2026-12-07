@@ -11,7 +11,7 @@ public interface PaymentRepository {
 
     Optional<Payment> find(String paymentNo);
 
-    List<Payment> findDispatchDue(Instant now, int limit);
+    List<Payment> findDispatchDue(PaymentStatus status, Instant now, int limit);
 
     Optional<Payment> findByOrderIdAndStatus(String orderId, PaymentStatus status);
 }

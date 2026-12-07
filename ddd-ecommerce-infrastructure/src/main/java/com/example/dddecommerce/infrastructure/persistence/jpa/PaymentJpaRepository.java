@@ -15,11 +15,11 @@ public interface PaymentJpaRepository extends JpaRepository<PaymentPO, String> {
 
     @Query("""
             SELECT payment FROM PaymentPO payment
-            WHERE payment.status = com.example.dddecommerce.domain.payment.PaymentStatus.CREATED
+            WHERE payment.status = :status
               AND (payment.dispatchAfter IS NULL OR payment.dispatchAfter <= :now)
             ORDER BY payment.dispatchAfter ASC NULLS FIRST, payment.paymentNo ASC
             """)
-    List<PaymentPO> findDispatchDue(Instant now, Pageable page);
+    List<PaymentPO> findDispatchDue(PaymentStatus status, Instant now, Pageable page);
 
     Optional<PaymentPO> findByOrderIdAndStatus(String orderId, PaymentStatus status);
 }
