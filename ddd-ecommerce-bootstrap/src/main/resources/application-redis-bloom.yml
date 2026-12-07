@@ -1,0 +1,4 @@
+app:
+  catalog:
+    cache:
+      miss-bloom-enabled: true

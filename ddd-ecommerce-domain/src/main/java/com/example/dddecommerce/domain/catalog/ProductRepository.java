@@ -10,6 +10,8 @@ public interface ProductRepository {
 
     Optional<Product> find(ProductId id);
 
+    Optional<Product> findForUpdate(ProductId id);
+
     /** 查询在售商品（CQRS 查询侧使用）。 */
     List<Product> findOnSale();
 }

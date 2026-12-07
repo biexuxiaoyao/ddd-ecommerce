@@ -37,6 +37,11 @@ public class ProductRepositoryImpl implements ProductRepository {
     }
 
     @Override
+    public Optional<Product> findForUpdate(ProductId id) {
+        return jpa.findForUpdate(id.value()).map(ProductConverter::toAggregate);
+    }
+
+    @Override
     public List<Product> findOnSale() {
         return jpa.findByStatus(ProductStatus.ON_SALE).stream()
                 .map(ProductConverter::toAggregate).toList();

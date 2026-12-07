@@ -1,0 +1,19 @@
+app:
+  catalog:
+    cache:
+      enabled: true
+      namespace: ${CATALOG_CACHE_NAMESPACE:ddd-ecommerce:dev:catalog}
+
+spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 500ms
+      connect-timeout: 500ms
+
+management:
+  health:
+    redis:
+      enabled: true

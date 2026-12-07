@@ -154,6 +154,11 @@ class ProductCopyApplicationServiceTest {
         }
 
         @Override
+        public Optional<Product> findForUpdate(ProductId id) {
+            return find(id);
+        }
+
+        @Override
         public List<Product> findOnSale() {
             return List.copyOf(store.values());
         }

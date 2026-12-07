@@ -52,3 +52,8 @@ app:
 #   1) 设置环境变量 SPRING_AI_OPENAI_API_KEY（或 spring.ai.openai.api-key）
 #   2) 把 app.ai.provider 改为 spring-ai
 #   3) 兼容 OpenAI 协议的模型（DeepSeek/通义）通过 spring.ai.openai.base-url 指向即可
+
+management:
+  health:
+    redis:
+      enabled: false

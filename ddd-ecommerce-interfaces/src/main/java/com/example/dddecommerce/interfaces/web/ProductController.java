@@ -6,6 +6,7 @@ import com.example.dddecommerce.application.catalog.ProductQueryService;
 import com.example.dddecommerce.application.catalog.dto.ProductDTO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -27,6 +28,16 @@ public class ProductController {
     @PostMapping
     public ApiResponse<String> createProduct(@RequestBody CreateProductCommand command) {
         return ApiResponse.ok(productApplicationService.createProduct(command));
+    }
+
+    @PatchMapping("/{productId}/skus/{skuId}/price")
+    public ApiResponse<Void> changePrice(@PathVariable String productId, @PathVariable String skuId,
+                                         @RequestBody ChangePrice command) {
+        productApplicationService.changePrice(productId, skuId, command.price());
+        return ApiResponse.ok(null);
+    }
+
+    public record ChangePrice(String price) {
     }
 
     /** 商品详情。 */
