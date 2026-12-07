@@ -1,0 +1,17 @@
+app:
+  events:
+    kafka:
+      enabled: true
+      topic: ${ORDER_PAID_TOPIC:ddd-ecommerce.dev.order-paid.v1}
+
+spring:
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9092}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        max.block.ms: 3000
+        delivery.timeout.ms: 8000
+        request.timeout.ms: 3000

@@ -1,0 +1,26 @@
+server:
+  address: 127.0.0.1
+  port: 8092
+
+app:
+  events:
+    topic: ${ORDER_PAID_TOPIC:ddd-ecommerce.dev.order-paid.v1}
+
+spring:
+  application:
+    name: ecommerce-order-view
+  datasource:
+    url: "${ORDER_VIEW_DB_URL:jdbc:h2:file:./.order-view-dev/view;MODE=PostgreSQL;DB_CLOSE_ON_EXIT=FALSE}"
+    username: sa
+    password: ""
+  sql:
+    init:
+      mode: always
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9092}
+    consumer:
+      group-id: ${ORDER_VIEW_GROUP:ddd-ecommerce.dev.order-view.v1}
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+    listener:
+      ack-mode: record
