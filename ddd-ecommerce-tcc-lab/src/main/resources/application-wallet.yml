@@ -1,0 +1,11 @@
+server:
+  port: 8095
+spring:
+  datasource:
+    url: "${TCC_WALLET_DB:jdbc:h2:file:./.tcc-lab-dev/wallet;MODE=PostgreSQL;DB_CLOSE_ON_EXIT=FALSE;WRITE_DELAY=0}"
+  sql:
+    init:
+      schema-locations: classpath:branch-schema.sql
+app:
+  tcc:
+    capacity: ${TCC_WALLET_CAPACITY:10000}

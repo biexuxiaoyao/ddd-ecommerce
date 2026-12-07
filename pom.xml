@@ -56,5 +56,6 @@
         <module>ddd-ecommerce-bootstrap</module>
         <module>ddd-ecommerce-payment-provider</module>
         <module>ddd-ecommerce-order-view</module>
+        <module>ddd-ecommerce-tcc-lab</module>
     </modules>
 </project>

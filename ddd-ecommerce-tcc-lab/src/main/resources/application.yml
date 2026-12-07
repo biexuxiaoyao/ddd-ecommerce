@@ -1,0 +1,11 @@
+server:
+  address: 127.0.0.1
+spring:
+  profiles:
+    default: coordinator
+  datasource:
+    username: sa
+    password: ""
+  sql:
+    init:
+      mode: always

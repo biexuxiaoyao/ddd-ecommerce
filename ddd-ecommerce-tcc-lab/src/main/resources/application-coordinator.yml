@@ -1,0 +1,12 @@
+server:
+  port: 8093
+spring:
+  datasource:
+    url: "${TCC_COORDINATOR_DB:jdbc:h2:file:./.tcc-lab-dev/coordinator;MODE=PostgreSQL;DB_CLOSE_ON_EXIT=FALSE;WRITE_DELAY=0}"
+  sql:
+    init:
+      schema-locations: classpath:coordinator-schema.sql
+app:
+  tcc:
+    inventory-url: ${TCC_INVENTORY_URL:http://127.0.0.1:8094}
+    wallet-url: ${TCC_WALLET_URL:http://127.0.0.1:8095}
