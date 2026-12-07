@@ -1,0 +1,6 @@
+app:
+  orders:
+    expiry:
+      enabled: true
+      timeout: ${ORDER_PAYMENT_WINDOW:PT30M}
+      lock-key: ${ORDER_EXPIRY_LOCK_KEY:ddd-ecommerce:dev:order-expiry}

@@ -9,6 +9,7 @@ import com.example.dddecommerce.application.payment.PayOrderCommand;
 import com.example.dddecommerce.application.payment.PaymentApplicationService;
 import com.example.dddecommerce.domain.inventory.InsufficientStockException;
 import com.example.dddecommerce.domain.order.InvalidOrderStateException;
+import com.example.dddecommerce.domain.order.OrderId;
 import com.example.dddecommerce.domain.payment.gateway.PaymentGateway;
 import com.example.dddecommerce.domain.payment.gateway.PaymentGatewayRequest;
 import com.example.dddecommerce.domain.payment.gateway.PaymentGatewayResponse;
@@ -271,6 +272,25 @@ class CheckoutConcurrencyTest {
         assertThat(payments.executePayment(command).status()).isEqualTo("SUCCESS");
         assertThat(gateway.payCalls.get()).isEqualTo(1);
         assertThat(stock("S1", "locked")).isZero();
+    }
+
+    @Test
+    void 过期关单重复并发只释放一次_扫描后取得支付资格的订单保留() throws Exception {
+        String expired = orders.placeOrder(order("expired", new OrderItemCommand("P1", "S1", 2)));
+        String pending = orders.placeOrder(order("late-payment", new OrderItemCommand("P1", "S1", 3)));
+        Instant cutoff = Instant.now().minusSeconds(300);
+        jdbc.update("UPDATE t_order SET created_at = ?", Timestamp.from(cutoff.minusSeconds(5)));
+
+        assertThat(orders.findExpiredCandidates(cutoff, 10))
+                .containsExactlyInAnyOrder(OrderId.of(expired), OrderId.of(pending));
+        insertUnsentPayment(pending, "PAY-BEFORE-CLOSE");
+        var results = race(6, i -> orders.cancelIfExpired(OrderId.of(expired), cutoff));
+
+        assertThat(results).filteredOn(Boolean::booleanValue).hasSize(1);
+        assertThat(orders.cancelIfExpired(OrderId.of(pending), cutoff)).isFalse();
+        assertThat(orders.findExpiredCandidates(cutoff, 10)).isEmpty();
+        assertThat(stock("S1", "available")).isEqualTo(47);
+        assertThat(stock("S1", "locked")).isEqualTo(3);
     }
 
     @Test

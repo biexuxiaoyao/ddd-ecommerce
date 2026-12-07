@@ -6,7 +6,7 @@ import com.example.dddecommerce.domain.order.Order;
 import com.example.dddecommerce.domain.order.OrderId;
 import com.example.dddecommerce.domain.order.OrderDomainService;
 import com.example.dddecommerce.domain.order.OrderRepository;
-import com.example.dddecommerce.domain.order.ProductSnapshot;
+import com.example.dddecommerce.domain.order.OrderStatus;
 import com.example.dddecommerce.domain.shared.DomainException;
 import com.example.dddecommerce.domain.shared.ResourceNotFoundException;
 import com.example.dddecommerce.domain.shared.event.DomainEventPublisher;
@@ -17,6 +17,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.List;
 
 /**
  * 订单应用服务（Application Service）。
@@ -76,6 +77,30 @@ public class OrderApplicationService {
         Order order = loadOrder(orderId);
         // 业务规则：规约 + 领域服务
         orderDomainService.assertCancellable(order);
+        cancel(order, reason);
+    }
+
+    @Transactional(readOnly = true)
+    public List<OrderId> findExpiredCandidates(Instant cutoff, int limit) {
+        return orderRepository.findUnpaidCreatedBy(cutoff, limit);
+    }
+
+    /** 重新取得订单行锁，复查扫描后可能变化的状态。 */
+    @Transactional
+    public boolean cancelIfExpired(OrderId id, Instant cutoff) {
+        var candidate = orderRepository.findForUpdate(id);
+        if (candidate.isEmpty()) {
+            return false;
+        }
+        Order order = candidate.orElseThrow();
+        if (order.getStatus() != OrderStatus.CREATED || order.getCreatedAt().isAfter(cutoff)) {
+            return false;
+        }
+        cancel(order, "支付超时自动关闭");
+        return true;
+    }
+
+    private void cancel(Order order, String reason) {
         order.cancel(reason);
         orderRepository.save(order);
         // 同事务释放库存并登记退款意图。

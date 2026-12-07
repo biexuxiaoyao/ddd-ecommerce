@@ -8,8 +8,10 @@ import com.example.dddecommerce.infrastructure.persistence.converter.OrderConver
 import com.example.dddecommerce.infrastructure.persistence.jpa.OrderJpaRepository;
 import com.example.dddecommerce.infrastructure.persistence.po.OrderPO;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -46,6 +48,12 @@ public class OrderRepositoryImpl implements OrderRepository {
     @Override
     public Optional<Order> findForUpdate(OrderId id) {
         return jpa.findForUpdate(id.value()).map(OrderConverter::toAggregate);
+    }
+
+    @Override
+    public List<OrderId> findUnpaidCreatedBy(Instant cutoff, int limit) {
+        return jpa.findIdsCreatedBy(OrderStatus.CREATED, cutoff, PageRequest.of(0, limit)).stream()
+                .map(OrderId::of).toList();
     }
 
     @Override

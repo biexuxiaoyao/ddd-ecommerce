@@ -22,6 +22,10 @@ public class TradeMetrics {
         registry.counter("commerce.refund", "outcome", "succeeded").increment();
     }
 
+    public void orderExpired() {
+        registry.counter("commerce.order.expired").increment();
+    }
+
     public void payment(String outcome) {
         registry.counter("commerce.payment", "outcome", outcome).increment();
     }

@@ -1,5 +1,6 @@
 package com.example.dddecommerce.domain.order;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -19,6 +20,8 @@ public interface OrderRepository {
     Optional<Order> find(OrderId id);
 
     Optional<Order> findForUpdate(OrderId id);
+
+    List<OrderId> findUnpaidCreatedBy(Instant cutoff, int limit);
 
     List<Order> findByCustomer(String customerId);
 

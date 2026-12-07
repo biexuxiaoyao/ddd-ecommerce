@@ -1,5 +1,6 @@
 package com.example.dddecommerce.application.payment;
 
+import com.example.dddecommerce.application.order.OrderPaymentWindow;
 import com.example.dddecommerce.domain.order.InvalidOrderStateException;
 import com.example.dddecommerce.domain.order.Order;
 import com.example.dddecommerce.domain.order.OrderId;
@@ -34,6 +35,7 @@ class PaymentTransactions {
     private final PaymentFactory factory;
     private final DomainEventPublisher events;
     private final Clock clock;
+    private final OrderPaymentWindow paymentWindow;
 
     record Preparation(Payment payment, boolean shouldCallChannel) {
     }
@@ -48,6 +50,9 @@ class PaymentTransactions {
         PaymentChannel channel = PaymentChannel.of(command.channel());
 
         if (order.getStatus() == OrderStatus.CREATED) {
+            if (paymentWindow.isExpired(order)) {
+                throw new InvalidOrderStateException("订单已超过支付期限");
+            }
             order.beginPayment();
             Payment payment = factory.start(order.getId().value(), order.getTotalAmount(), channel);
             payment.claimDispatch(clock.instant(), DISPATCH_LEASE);
