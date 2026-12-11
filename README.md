@@ -2,7 +2,8 @@
 
 > 一个以**领域驱动设计（DDD）**为核心、严格遵循**四层架构**的电商后台服务，用最小的代码量把 DDD 的战略设计与战术设计"每一项"都落到可运行的代码上。
 >
-> 技术栈：Java 17 · Spring Boot 3.5 · Spring AI 1.1 · Spring Data JPA · H2 内存数据库 · Lombok · JUnit 5
+> 技术栈：Java 17 · Spring Boot 3.5.16 · Spring AI 1.1.8 · Spring Data JPA / Hibernate 6.6 · H2 · PostgreSQL ·
+> Redis · Kafka · Flyway · Resilience4j · Caffeine · Lombok · JUnit 5（精确版本见 2.1 节）
 >
 > **开箱即用**：无需安装数据库，`mvn spring-boot:run` 即可跑通"加购 → 下单 → 锁库存 → 支付 → 扣库存 → 取消 → 释放库存/退款"全流程。
 
@@ -55,8 +56,36 @@
 
 ### 2.1 环境要求
 
-- JDK 17+（本案例在 JDK 21 上验证通过）
+- **JDK 17+**——编译目标是 17；本案例实际在 **JDK 25.0.1** 上构建与跑通全部测试
 - Maven 3.8+（或使用 IDE 内置 Maven）
+- 容器运行时使用 **Temurin 17.0.21**（见 `Dockerfile`），与编译目标一致
+
+#### 组件版本清单
+
+**以 pom 为准，本表只是镜像**——改 pom 时请同步更新这里，避免文档漂移。
+
+| 组件 | 版本 | 由谁管理 |
+|---|---|---|
+| Java 编译目标 | 17 | 父 pom `java.version` |
+| 构建 / 测试 JDK | 25.0.1（Oracle） | 本机环境 |
+| 运行时 JDK（容器） | Temurin 17.0.21.1 | `Dockerfile` |
+| Spring Boot | 3.5.16 | `spring-boot-starter-parent` |
+| Spring AI | 1.1.8 | 父 pom `${spring-ai.version}` + `spring-ai-bom` |
+| Hibernate ORM | 6.6.53.Final | Spring Boot BOM |
+| H2 | 2.3.232 | Spring Boot BOM |
+| PostgreSQL JDBC | 42.7.11 | Spring Boot BOM |
+| Flyway | 11.7.2 | Spring Boot BOM |
+| Kafka Clients | 3.9.2 | Spring Boot BOM |
+| Caffeine | 3.2.4 | Spring Boot BOM |
+| Lombok | 1.18.46 | Spring Boot BOM |
+| JUnit Jupiter | 5.12.2 | Spring Boot BOM |
+| Resilience4j | 2.2.0 | **显式声明**（Spring Boot BOM 不管理） |
+| ArchUnit | 1.3.0 | **显式声明**（仅测试作用域） |
+| JaCoCo | 0.8.16 | 父 pom `${jacoco.version}` |
+| SpotBugs（插件） | 4.10.5.0 | 父 pom `${spotbugs.plugin.version}` |
+
+> 只有 Resilience4j、ArchUnit、JaCoCo、SpotBugs 四处写了显式版本号，其余全部由 BOM 统一收口。
+> 这是有意为之：BOM 能管理的就不要硬编码，否则升级 Spring Boot 时会出现版本打架。
 
 ### 2.2 构建与运行
 
@@ -187,6 +216,7 @@ curl -X POST http://localhost:8080/api/orders \
 | `ddd-ecommerce-payment-provider` | 独立进程 | 模拟 HTTP 扣款、查询和退款，使用独立账本 | Spring Web、JDBC、H2 |
 | `ddd-ecommerce-order-view` | 独立进程 | 消费已支付事件并维护查询投影 | Spring Web、JDBC、Kafka、H2 |
 | `ddd-ecommerce-tcc-lab` | 三个独立进程 | 协调库存与余额的 Try/Confirm/Cancel | Spring Web、JDBC、H2 |
+| `ddd-ecommerce-coverage` | 构建基础设施 | **无生产代码**，只是 `jacoco:report-aggregate` 的挂载点 | 上述全部模块（仅为了聚合覆盖率） |
 
 ### 3.2 依赖方向（编译期强制）
 
@@ -770,7 +800,7 @@ ORDER BY first_seen_at;
 
 模拟渠道按渠道和已结束的 UTC 日期导出扣款、整单退款和部分退款。使用 `payment-statements` 非 Web 模式导入已迁移到 V13 的 PostgreSQL。单份文件最多 4 MiB、一万条渠道流水，实验库按单商户隔离。历史模拟流水缺少渠道入账时间时不纳入导出。
 
-账单下载接口默认关闭。启用后需要独立 Bearer 下载令牌，响应使用 Ed25519 私钥签名。导入端固定商户、公钥和密钥编号，在解析原始 JSON 及写入对账表之前完成验签。签名覆盖协议版本、商户、密钥编号、渠道、账单日和原始 JSON 字节。在线模式要求 HTTPS，本机回环实验可用 HTTP，客户端拒绝重定向。在线导入和渠道导出可用同一个 `traceId` 查日志。
+账单下载接口（`GET /internal/payments/statements/{channel}/{date}`，在渠道进程 8091 上）默认关闭。启用后需要独立 Bearer 下载令牌，响应使用 Ed25519 私钥签名。导入端固定商户、公钥和密钥编号，在解析原始 JSON 及写入对账表之前完成验签。签名覆盖协议版本、商户、密钥编号、渠道、账单日和原始 JSON 字节。在线模式要求 HTTPS，本机回环实验可用 HTTP，客户端拒绝重定向。在线导入和渠道导出可用同一个 `traceId` 查日志。
 
 ```bash
 # 以下密钥和令牌只用于本机实验。
@@ -918,7 +948,12 @@ mvn test    # 领域单测、应用单测和 H2 并发集成测试
 | `CartTest` | 同 SKU 合并、上限校验、金额汇总 |
 | `CopyDraftTest` / `CopyPolicyTest` | AI 文案状态机、置信度不变量、价格/绝对化用语/联系方式合规 |
 | `ProductCopyApplicationServiceTest` | 生成编排：违规不落库、低置信度拒绝、审核事件 |
-| `CopyPayloadParserTest` 等 | 模型输出解析：Markdown 围栏、脏 JSON、越界字段 |
+| `CopyPayloadParserTest` / `AfterSalesPayloadParserTest` | 模型输出解析：Markdown 围栏、脏 JSON、越界字段 |
+| `AfterSalesPolicyTest` | 售后意图白名单、越权承诺拦截、低置信度转人工 |
+| `AfterSalesAssistServiceTest` | 售后分诊编排：拒答与转人工的判定 |
+| `RedisTradeAdmissionTest` | Redis 固定窗口限流在**多实例间共享**同一计数 |
+| `SignedPaymentStatementsTest` | 渠道账单的 Ed25519 验签（含篡改、错密钥） |
+| `PaymentProviderTest` | 模拟渠道：重复扣款/退款复用流水、账单导出 |
 
 ### N+1 为什么必须用测试守，而不是靠 code review
 
@@ -1337,6 +1372,21 @@ curl -X POST localhost:8080/api/ai/after-sales/suggestions \
   -H 'Content-Type: application/json' -d '{"orderId":"O1","message":"快递到哪了"}'
 ```
 
+生成后进入**审核闭环**（草稿是不可变聚合，必须人工过一道）：
+
+```bash
+# 查询草稿
+curl -s localhost:8080/api/ai/copy-drafts/<draftId>
+# 审核通过
+curl -X POST localhost:8080/api/ai/copy-drafts/<draftId>/approve \
+  -H 'Content-Type: application/json' -d '{"reviewer":"seller-a"}'
+# 驳回（必须给理由）
+curl -X POST localhost:8080/api/ai/copy-drafts/<draftId>/reject \
+  -H 'Content-Type: application/json' -d '{"reviewer":"seller-a","reason":"含绝对化用语"}'
+```
+
+> 在 `access-control` profile 下，审核人身份取自 Bearer 令牌，请求体里的 `reviewer` 不生效。
+
 **切换真实模型**：设置 `SPRING_AI_OPENAI_API_KEY`，并把 `app.ai.provider` 改为 `spring-ai`。
 兼容 OpenAI 协议的国产模型（DeepSeek/通义）通过 `spring.ai.openai.base-url` 指向即可；未配置 Key 时启动即失败并提示原因（fail fast）。
 
@@ -1360,9 +1410,9 @@ PostgreSQL 为可选 profile。启用时按上面的开发与测试隔离说明�
 | bootstrap | 45 | 1 |
 | payment-provider | 4 | 0 |
 
-**质量门禁**（`mvn clean verify`）：8 个模块 SpotBugs 全部 `BugInstance size is 0`；聚合覆盖率行 64.2%（domain 88.5%）。
+**质量门禁**（`mvn clean verify`）：9 个子模块中 8 个跑 SpotBugs，全部 `BugInstance size is 0`（`ddd-ecommerce-coverage` 无生产代码，已 `skip`）；聚合覆盖率行 64.2%（domain 88.5%）。
 
-**构建与运行**：8 个模块（含覆盖率聚合模块）构建成功；可执行 Jar 启动约 7 秒。
+**构建与运行**：9 个子模块（含覆盖率聚合模块）构建成功；可执行 Jar 启动约 7 秒。
 
 **端到端冒烟**：加购 → 下单（库存锁定 50→49 / locked 1）→ 支付（订单 PAID、库存终扣 locked 0）→ 未支付取消（库存回补 50）→ 支付后取消（库存回补 + 退款）→ 库存不足拦截 → 非法状态流转拦截。
 
