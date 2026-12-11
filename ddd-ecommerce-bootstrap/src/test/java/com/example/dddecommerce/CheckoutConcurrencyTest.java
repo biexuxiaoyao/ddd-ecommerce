@@ -1,5 +1,6 @@
 package com.example.dddecommerce;
 
+import com.example.dddecommerce.application.observation.TradeTrace;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.example.dddecommerce.application.order.CheckoutConflictException;
 import com.example.dddecommerce.application.order.OrderApplicationService;
@@ -10,11 +11,13 @@ import com.example.dddecommerce.application.payment.PaymentApplicationService;
 import com.example.dddecommerce.domain.inventory.InsufficientStockException;
 import com.example.dddecommerce.domain.order.InvalidOrderStateException;
 import com.example.dddecommerce.domain.order.OrderId;
+import com.example.dddecommerce.domain.payment.PaymentChannel;
 import com.example.dddecommerce.domain.payment.gateway.PaymentGateway;
 import com.example.dddecommerce.domain.payment.gateway.PaymentGatewayRequest;
 import com.example.dddecommerce.domain.payment.gateway.PaymentGatewayResponse;
 import com.example.dddecommerce.domain.payment.gateway.PaymentResultUnknownException;
 import com.example.dddecommerce.domain.shared.DomainException;
+import com.example.dddecommerce.domain.shared.model.Money;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
@@ -37,6 +40,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.UnexpectedRollbackException;
@@ -44,10 +48,15 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
+import java.nio.charset.StandardCharsets;
+import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
@@ -65,6 +74,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {
@@ -76,12 +86,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.jpa.show-sql=false",
         "app.ai.provider=mock",
         "app.demo.seed=true",
-        "app.payment.recovery.enabled=false"
+        "app.payment.recovery.enabled=false",
+        "app.payment.callback.enabled=true",
+        "app.payment.callback.merchant-id=merchant-fixture",
+        "app.payment.callback.secret=" + CheckoutConcurrencyTest.CALLBACK_FIXTURE
 })
 @AutoConfigureMockMvc
 @AutoConfigureObservability
 @ContextConfiguration(initializers = CheckoutConcurrencyTest.DatabaseGuard.class)
 class CheckoutConcurrencyTest {
+
+    static final String CALLBACK_FIXTURE = "fixture-key-only-for-payment-notifications";
 
     @Autowired
     private OrderApplicationService orders;
@@ -104,6 +119,7 @@ class CheckoutConcurrencyTest {
 
     @BeforeEach
     void resetTransactions() {
+        jdbc.update("DELETE FROM t_payment_review");
         jdbc.update("DELETE FROM t_inventory_reservation");
         jdbc.update("DELETE FROM t_order_item");
         jdbc.update("DELETE FROM t_order");
@@ -253,10 +269,61 @@ class CheckoutConcurrencyTest {
     private void insertUnsentPayment(String orderId, String paymentNo) {
         jdbc.update("UPDATE t_order SET status = 'PAYMENT_PENDING' WHERE order_id = ?", orderId);
         jdbc.update("""
-                INSERT INTO t_payment (payment_no, order_id, amount, channel, status, dispatch_after)
-                SELECT ?, order_id, total_amount, 'ALIPAY', 'CREATED', ?
+                INSERT INTO t_payment (payment_no, order_id, amount, currency, channel, status, dispatch_after)
+                SELECT ?, order_id, total_amount, currency, 'ALIPAY', 'CREATED', ?
                 FROM t_order WHERE order_id = ?
                 """, paymentNo, Timestamp.from(Instant.now().minusSeconds(1)), orderId);
+    }
+
+    @Test
+    void 验签回调拒绝错币种与一分差额_查询可恢复且重复回调不重复扣库存() throws Exception {
+        String orderId = orders.placeOrder(order("callback-buyer", new OrderItemCommand("P1", "S1", 1)));
+        String paymentNo = "PAY-CALLBACK-TEST";
+        insertUnsentPayment(orderId, paymentNo);
+        var amount = jdbc.queryForObject("SELECT amount FROM t_payment WHERE payment_no = ?",
+                BigDecimal.class, paymentNo);
+        long minor = amount.movePointRight(2).longValueExact();
+        String valid = callback(paymentNo, "CNY", minor);
+        signedCallback(valid, false).andExpect(status().isUnauthorized());
+        signedCallback(callback(paymentNo, "USD", minor), true).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value("REVIEW_REQUIRED"));
+        signedCallback(callback(paymentNo, "CNY", minor - 1), true).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value("REVIEW_REQUIRED"));
+
+        payments.recoverDuePayments();
+        assertThat(gateway.payCalls.get()).isZero();
+        assertThat(stock("S1", "locked")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM t_payment_review WHERE resolved_at IS NULL")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM t_payment WHERE status = 'SUCCESS'")).isZero();
+
+        gateway.responses.put(paymentNo, PaymentGatewayResponse.success("CALLBACK-TXN", paymentNo,
+                Money.fromMinorUnits(minor, "CNY"), PaymentChannel.ALIPAY));
+        jdbc.update("UPDATE t_payment SET dispatch_after = ? WHERE payment_no = ?",
+                Timestamp.from(Instant.now().minusSeconds(1)), paymentNo);
+        payments.recoverDuePayments();
+        signedCallback(valid, true).andExpect(status().isOk()).andExpect(jsonPath("$.data").value("ACCEPTED"));
+        assertThat(count("SELECT count(*) FROM t_payment WHERE status = 'SUCCESS'")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM t_payment_review WHERE resolved_at IS NOT NULL")).isEqualTo(1);
+        assertThat(gateway.payCalls.get()).isZero();
+        assertThat(stock("S1", "locked")).isZero();
+        assertThat(stock("S1", "available")).isEqualTo(49);
+    }
+
+    private String callback(String paymentNo, String currency, long minor) {
+        return """
+                {"merchantId":"merchant-fixture","paymentNo":"%s","transactionNo":"CALLBACK-TXN",
+                 "channel":"ALIPAY","currency":"%s","amountMinor":%d,"status":"CAPTURED"}
+                """.formatted(paymentNo, currency, minor);
+    }
+
+    private ResultActions signedCallback(String body, boolean valid) throws Exception {
+        String timestamp = Long.toString(Instant.now().getEpochSecond());
+        var mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(CALLBACK_FIXTURE.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        var signature = HexFormat.of().formatHex(mac.doFinal((timestamp + "." + body).getBytes(StandardCharsets.UTF_8)));
+        return http.perform(post("/internal/payment-notifications").contentType(MediaType.APPLICATION_JSON).content(body)
+                .header("X-Payment-Timestamp", timestamp)
+                .header("X-Payment-Signature", valid ? signature : "0".repeat(64)));
     }
 
     @Test
@@ -305,15 +372,25 @@ class CheckoutConcurrencyTest {
         var paid = payments.executePayment(command);
         assertThat(paid.status()).isEqualTo("SUCCESS");
         assertThat(paid.paymentNo()).isNotEqualTo(failed.paymentNo());
-        orders.cancelOrder(orderId, "取消");
+        String refundTrace = "4bf92f3577b34da6a3ce929d0e0e4737";
+        try (var ignored = TradeTrace.open(refundTrace)) {
+            orders.cancelOrder(orderId, "取消");
+        }
         assertThat(count("SELECT count(*) FROM t_order WHERE status = 'CANCELLED'")).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM t_payment WHERE status = 'REFUND_PENDING'")).isEqualTo(1);
         assertThat(gateway.refunds).isEmpty();
         assertThat(stock("S1", "available")).isEqualTo(50);
+        assertThat(jdbc.queryForObject("SELECT refund_trace_id FROM t_payment WHERE payment_no = ?",
+                String.class, paid.paymentNo())).isEqualTo(refundTrace);
+        var confirmation = metrics.timer("commerce.refund.confirmation.duration");
+        long confirmations = confirmation.count();
 
         gateway.loseRefundResponse = true;
         payments.recoverDueRefunds();
         assertThat(gateway.refunds).containsOnlyKeys(paid.paymentNo());
+        assertThat(gateway.lastRefundTrace).isEqualTo(refundTrace);
+        assertThat(TradeTrace.current()).isNull();
+        assertThat(confirmation.count()).isEqualTo(confirmations);
         assertThat(count("SELECT count(*) FROM t_payment WHERE status = 'REFUND_PENDING'")).isEqualTo(1);
 
         gateway.loseRefundResponse = false;
@@ -321,6 +398,8 @@ class CheckoutConcurrencyTest {
         payments.recoverDueRefunds();
         assertThat(gateway.refundCalls.get()).isEqualTo(2);
         assertThat(gateway.refunds).containsOnlyKeys(paid.paymentNo());
+        assertThat(gateway.lastRefundTrace).isEqualTo(refundTrace);
+        assertThat(confirmation.count()).isEqualTo(confirmations + 1);
         assertThat(count("SELECT count(*) FROM t_payment WHERE status = 'REFUNDED'")).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT third_party_txn_no FROM t_payment WHERE payment_no = ?",
                 String.class, paid.paymentNo())).isEqualTo(paid.thirdPartyTxnNo());
@@ -464,6 +543,11 @@ class CheckoutConcurrencyTest {
             jdbc.execute("DROP TABLE " + schema + ".flyway_schema_history");
             String orders = schema + ".t_order";
             jdbc.update("INSERT INTO " + orders + " (order_id, status) VALUES (?, ?)", "ORD-LEGACY", "CREATED");
+            var cancelledAt = Instant.parse("2025-01-01T00:00:00Z");
+            jdbc.update("INSERT INTO " + orders + " (order_id, status, cancelled_at) VALUES (?, ?, ?)",
+                    "ORD-REFUNDED", "CANCELLED", Timestamp.from(cancelledAt));
+            jdbc.update("INSERT INTO " + schema + ".t_payment (payment_no, order_id, status, amount) VALUES (?, ?, ?, ?)",
+                    "PAY-REFUNDED", "ORD-REFUNDED", "REFUNDED", new BigDecimal("12.34"));
             assertThatThrownBy(() -> jdbc.update("UPDATE " + orders + " SET status = 'PAYMENT_PENDING'"))
                     .hasMessageContaining("t_order_status_check");
 
@@ -476,6 +560,15 @@ class CheckoutConcurrencyTest {
                     String.class, "ORD-LEGACY")).isEqualTo("CREATED");
             assertThat(jdbc.update("UPDATE " + orders + " SET status = 'PAYMENT_PENDING' WHERE order_id = ?",
                     "ORD-LEGACY")).isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT refund_requested_at FROM " + schema
+                    + ".t_payment WHERE payment_no = 'PAY-REFUNDED'", Timestamp.class).toInstant())
+                    .isEqualTo(cancelledAt);
+            assertThat(jdbc.queryForObject("SELECT currency FROM " + orders + " WHERE order_id = ?",
+                    String.class, "ORD-LEGACY")).isEqualTo("CNY");
+            assertThat(jdbc.queryForObject("SELECT amount FROM " + schema + ".t_payment WHERE payment_no = ?",
+                    BigDecimal.class, "PAY-REFUNDED")).isEqualByComparingTo("12.34");
+            assertThat(jdbc.queryForObject("SELECT currency FROM " + schema + ".t_payment WHERE payment_no = ?",
+                    String.class, "PAY-REFUNDED")).isEqualTo("CNY");
         } finally {
             jdbc.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
         }
@@ -538,6 +631,7 @@ class CheckoutConcurrencyTest {
         volatile boolean loseResponse;
         volatile boolean reject;
         volatile boolean loseRefundResponse;
+        volatile String lastRefundTrace;
 
         void reset() {
             payCalls.set(0);
@@ -548,6 +642,7 @@ class CheckoutConcurrencyTest {
             loseResponse = false;
             reject = false;
             loseRefundResponse = false;
+            lastRefundTrace = null;
             refundCalls.set(0);
             refunds.clear();
         }
@@ -566,7 +661,7 @@ class CheckoutConcurrencyTest {
                 }
             }
             var response = reject ? PaymentGatewayResponse.failure("渠道拒绝")
-                    : PaymentGatewayResponse.success("TXN-" + request.paymentNo());
+                    : PaymentGatewayResponse.success("TXN-" + request.paymentNo(), request.paymentNo(), request.amount(), request.channel());
             responses.put(request.paymentNo(), response);
             if (loseResponse) {
                 throw new PaymentResultUnknownException("渠道响应超时");
@@ -582,12 +677,13 @@ class CheckoutConcurrencyTest {
         @Override
         public PaymentGatewayResponse refund(PaymentGatewayRequest request) {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            lastRefundTrace = TradeTrace.current();
             refundCalls.incrementAndGet();
             String transaction = refunds.computeIfAbsent(request.paymentNo(), paymentNo -> "REFUND-" + paymentNo);
             if (loseRefundResponse) {
                 throw new PaymentResultUnknownException("退款渠道响应超时");
             }
-            return PaymentGatewayResponse.success(transaction);
+            return PaymentGatewayResponse.success(transaction, request.paymentNo(), request.amount(), request.channel());
         }
     }
 }

@@ -42,13 +42,11 @@ public class SpringAiProductCopyGenerator implements ProductCopyGenerator {
 
     @Override
     public GeneratedCopy generate(CopyGenerationRequest request) {
-        String userPrompt = """
-                商品名称：%s
-                商品描述：%s
-                SKU 规格：%s
-                """.formatted(request.productName(),
-                request.description() == null ? "无" : request.description(),
-                String.join("、", request.skuSpecs()));
+        // 同 SpringAiAfterSalesAssistant：避免 text block + formatted() 的换行告警
+        String userPrompt = String.join("\n",
+                "商品名称：" + request.productName(),
+                "商品描述：" + (request.description() == null ? "无" : request.description()),
+                "SKU 规格：" + String.join("、", request.skuSpecs()));
         try {
             String raw = chatClient.prompt()
                     .system(SYSTEM_PROMPT)

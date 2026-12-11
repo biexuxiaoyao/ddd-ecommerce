@@ -24,12 +24,13 @@ import java.util.Optional;
 public class Product extends AggregateRoot<ProductId> {
 
     private final ProductId id;
+    private final String sellerId;
     private String name;
     private String description;
     private ProductStatus status;
     private final List<Sku> skus = new ArrayList<>();
 
-    Product(ProductId id, String name, String description, List<Sku> skus) {
+    Product(ProductId id, String sellerId, String name, String description, List<Sku> skus) {
         Objects.requireNonNull(id, "商品ID不能为空");
         if (name == null || name.isBlank()) {
             throw new DomainException("商品名称不能为空");
@@ -38,6 +39,7 @@ public class Product extends AggregateRoot<ProductId> {
             throw new DomainException("商品至少要有一个SKU");
         }
         this.id = id;
+        this.sellerId = sellerId;
         this.name = name;
         this.description = description;
         this.skus.addAll(skus);
@@ -45,9 +47,9 @@ public class Product extends AggregateRoot<ProductId> {
     }
 
     /** 仅供基础设施层重建聚合使用。 */
-    public static Product reconstitute(ProductId id, String name, String description,
+    public static Product reconstitute(ProductId id, String sellerId, String name, String description,
                                        ProductStatus status, List<Sku> skus) {
-        Product product = new Product(id, name, description, skus);
+        Product product = new Product(id, sellerId, name, description, skus);
         product.status = status;
         return product;
     }

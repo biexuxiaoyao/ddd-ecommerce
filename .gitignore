@@ -9,3 +9,6 @@ target/
 .payment-provider-dev/
 .order-view-dev/
 .tcc-lab-dev/
+
+# Docker 本地凭据（由 docs/labs/docker/init-env.sh 生成）
+.env

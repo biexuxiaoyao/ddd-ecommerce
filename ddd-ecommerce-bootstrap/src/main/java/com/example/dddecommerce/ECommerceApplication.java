@@ -11,6 +11,9 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 public class ECommerceApplication {
 
     public static void main(String[] args) {
-        SpringApplication.run(ECommerceApplication.class, args);
+        var application = SpringApplication.run(ECommerceApplication.class, args);
+        if (application.getEnvironment().matchesProfiles("payment-statements")) {
+            application.close();
+        }
     }
 }

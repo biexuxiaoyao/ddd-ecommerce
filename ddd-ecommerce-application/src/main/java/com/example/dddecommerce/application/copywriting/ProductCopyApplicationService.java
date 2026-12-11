@@ -1,5 +1,6 @@
 package com.example.dddecommerce.application.copywriting;
 
+import com.example.dddecommerce.application.access.CommerceAccess;
 import com.example.dddecommerce.application.ai.AiOutputInvalidException;
 import com.example.dddecommerce.domain.catalog.Product;
 import com.example.dddecommerce.domain.catalog.ProductId;
@@ -31,12 +32,12 @@ public class ProductCopyApplicationService {
     private final ProductCopyGenerator productCopyGenerator;
     private final CopyPolicy copyPolicy;
     private final DomainEventPublisher domainEventPublisher;
+    private final CommerceAccess access;
 
     /** 用例：为指定商品生成一份待审核文案草稿。 */
     @Transactional
     public String generateDraft(String productId) {
-        Product product = productRepository.find(ProductId.of(productId))
-                .orElseThrow(() -> new ResourceNotFoundException("商品不存在: " + productId));
+        Product product = loadOwnedProduct(productId);
 
         CopyGenerationRequest request = new CopyGenerationRequest(
                 product.getId().value(),
@@ -63,7 +64,7 @@ public class ProductCopyApplicationService {
     @Transactional
     public void approve(String draftId, String reviewer) {
         CopyDraft draft = loadDraft(draftId);
-        draft.approve(reviewer);
+        draft.approve(access.sellerOr(reviewer));
         copyDraftRepository.save(draft);
         domainEventPublisher.publishAll(draft.pullDomainEvents());
     }
@@ -72,7 +73,7 @@ public class ProductCopyApplicationService {
     @Transactional
     public void reject(String draftId, String reviewer, String reason) {
         CopyDraft draft = loadDraft(draftId);
-        draft.reject(reviewer, reason);
+        draft.reject(access.sellerOr(reviewer), reason);
         copyDraftRepository.save(draft);
         domainEventPublisher.publishAll(draft.pullDomainEvents());
     }
@@ -83,7 +84,18 @@ public class ProductCopyApplicationService {
     }
 
     private CopyDraft loadDraft(String draftId) {
-        return copyDraftRepository.find(CopyDraftId.of(draftId))
+        var draft = copyDraftRepository.find(CopyDraftId.of(draftId))
                 .orElseThrow(() -> new ResourceNotFoundException("文案草稿不存在: " + draftId));
+        if (access.enabled()) {
+            loadOwnedProduct(draft.getProductId());
+        }
+        return draft;
+    }
+
+    private Product loadOwnedProduct(String productId) {
+        var product = productRepository.find(ProductId.of(productId))
+                .orElseThrow(() -> new ResourceNotFoundException("商品不存在: " + productId));
+        access.requireSeller(product.getSellerId());
+        return product;
     }
 }

@@ -22,7 +22,9 @@ public class OrderCreatedEvent extends AbstractDomainEvent {
                              Money totalAmount, Instant createdAt) {
         this.orderId = orderId;
         this.customerId = customerId;
-        this.items = items;
+        // 防御性拷贝：事件是"已发生的事实"，必须对其他上下文只读。
+        // 直接持有调用方传入的 List，订阅方一个 add/clear 就能篡改事实。
+        this.items = List.copyOf(items);
         this.totalAmount = totalAmount;
         this.createdAt = createdAt;
     }

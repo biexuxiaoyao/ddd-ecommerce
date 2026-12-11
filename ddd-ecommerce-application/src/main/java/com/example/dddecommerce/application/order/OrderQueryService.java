@@ -1,10 +1,13 @@
 package com.example.dddecommerce.application.order;
 
+import com.example.dddecommerce.application.access.CommerceAccess;
 import com.example.dddecommerce.application.order.dto.OrderDetailDTO;
 import com.example.dddecommerce.application.order.dto.OrderSummaryDTO;
+import com.example.dddecommerce.application.order.dto.RefundProgressDTO;
 import com.example.dddecommerce.domain.order.Order;
 import com.example.dddecommerce.domain.order.OrderId;
 import com.example.dddecommerce.domain.order.OrderRepository;
+import com.example.dddecommerce.domain.payment.PaymentRepository;
 import com.example.dddecommerce.domain.shared.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -26,18 +29,39 @@ import java.util.List;
 public class OrderQueryService {
 
     private final OrderRepository orderRepository;
+    private final PaymentRepository payments;
+    private final CommerceAccess access;
+    /**
+     * 读侧端口：订单列表走投影查询，不加载聚合。
+     *
+     * 改造前的写法是 {@code orderRepository.findByCustomer(...)} 再转 DTO ——
+     * 为了拿"明细条数"这一个整数，把整单连同全部订单项都加载成了领域对象。
+     * 现在由 {@code JdbcOrderSummaries} 用单条 SQL 直接产出。
+     */
+    private final OrderSummaries orderSummaries;
 
     @Transactional(readOnly = true)
     public OrderDetailDTO getOrder(String orderId) {
-        Order order = orderRepository.find(OrderId.of(orderId))
-                .orElseThrow(() -> new ResourceNotFoundException("订单不存在: " + orderId));
-        return OrderDetailDTO.from(order);
+        return OrderDetailDTO.from(findOwnedOrder(orderId));
+    }
+
+    @Transactional(readOnly = true)
+    public RefundProgressDTO getRefundProgress(String orderId) {
+        findOwnedOrder(orderId);
+        return payments.findRefundByOrderId(orderId).map(RefundProgressDTO::from)
+                .orElseGet(() -> RefundProgressDTO.notRequested(orderId));
     }
 
     @Transactional(readOnly = true)
     public List<OrderSummaryDTO> listCustomerOrders(String customerId) {
-        return orderRepository.findByCustomer(customerId).stream()
-                .map(OrderSummaryDTO::from)
-                .toList();
+        access.requireBuyer(customerId);
+        return orderSummaries.listByCustomer(customerId);
+    }
+
+    private Order findOwnedOrder(String orderId) {
+        Order order = orderRepository.find(OrderId.of(orderId))
+                .orElseThrow(() -> new ResourceNotFoundException("订单不存在: " + orderId));
+        access.requireBuyer(order.getCustomerId());
+        return order;
     }
 }

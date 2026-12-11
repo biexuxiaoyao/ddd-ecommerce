@@ -36,8 +36,11 @@ public class OrderItemPO {
     @Column(name = "product_name", length = 128)
     private String productName;
 
-    @Column(name = "unit_price", precision = 12, scale = 2)
+    @Column(name = "unit_price", precision = 14, scale = 4)
     private BigDecimal unitPrice;
+
+    @Column(name = "currency", length = 3, nullable = false)
+    private String currency = "CNY";
 
     private int quantity;
 

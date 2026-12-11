@@ -1,5 +1,6 @@
 package com.example.dddecommerce.application.order;
 
+import com.example.dddecommerce.application.access.CommerceAccess;
 import com.example.dddecommerce.application.observation.TradeMetrics;
 import com.example.dddecommerce.domain.inventory.InsufficientStockException;
 import com.example.dddecommerce.domain.order.Order;
@@ -41,29 +42,31 @@ public class OrderApplicationService {
     private final OrderCheckout checkout;
     private final OrderDomainService orderDomainService;
     private final DomainEventPublisher domainEventPublisher;
+    private final CommerceAccess access;
 
     /** 下单入口，买家的锁定行在进入下单事务前准备好。 */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public String placeOrder(PlaceOrderCommand command, String idempotencyKey) {
+        long started = System.nanoTime();
+        String outcome = "error";
         try {
+            access.requireBuyer(command.customerId());
             if (command.customerId() == null || command.customerId().isBlank() || command.customerId().length() > 64) {
                 throw new DomainException("买家 ID 必须为 1 到 64 个字符");
             }
             checkoutStore.ensureBuyer(command.customerId());
             var result = checkout.place(command, idempotencyKey);
-            String outcome = result.replayed() ? "replayed" : "created";
-            metrics.checkout(outcome);
+            outcome = result.replayed() ? "replayed" : "created";
             log.info("下单完成 orderId={} outcome={}", result.orderId(), outcome);
             return result.orderId();
         } catch (InsufficientStockException exception) {
-            metrics.checkout("out_of_stock");
+            outcome = "out_of_stock";
             throw exception;
         } catch (DomainException exception) {
-            metrics.checkout("rejected");
+            outcome = "rejected";
             throw exception;
-        } catch (RuntimeException exception) {
-            metrics.checkout("error");
-            throw exception;
+        } finally {
+            metrics.checkout(outcome, started);
         }
     }
 
@@ -75,9 +78,11 @@ public class OrderApplicationService {
     @Transactional
     public void cancelOrder(String orderId, String reason) {
         Order order = loadOrder(orderId);
+        access.requireBuyer(order.getCustomerId());
         // 业务规则：规约 + 领域服务
         orderDomainService.assertCancellable(order);
         cancel(order, reason);
+        log.info("受理订单取消 orderId={}", orderId);
     }
 
     @Transactional(readOnly = true)
@@ -111,6 +116,7 @@ public class OrderApplicationService {
     @Transactional
     public void shipOrder(String orderId) {
         Order order = loadOrder(orderId);
+        access.requireSeller(order.getSellerId());
         order.ship(Instant.now());
         orderRepository.save(order);
         domainEventPublisher.publishAll(order.pullDomainEvents());
@@ -120,6 +126,7 @@ public class OrderApplicationService {
     @Transactional
     public void confirmReceipt(String orderId) {
         Order order = loadOrder(orderId);
+        access.requireBuyer(order.getCustomerId());
         order.confirmReceipt(Instant.now());
         orderRepository.save(order);
         domainEventPublisher.publishAll(order.pullDomainEvents());

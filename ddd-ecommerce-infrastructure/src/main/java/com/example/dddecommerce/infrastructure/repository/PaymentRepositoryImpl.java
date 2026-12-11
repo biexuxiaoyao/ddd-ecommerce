@@ -47,4 +47,10 @@ public class PaymentRepositoryImpl implements PaymentRepository {
     public Optional<Payment> findByOrderIdAndStatus(String orderId, PaymentStatus status) {
         return jpa.findByOrderIdAndStatus(orderId, status).map(PaymentConverter::toAggregate);
     }
+
+    @Override
+    public Optional<Payment> findRefundByOrderId(String orderId) {
+        return jpa.findByOrderIdAndStatusIn(orderId, List.of(PaymentStatus.REFUND_PENDING, PaymentStatus.REFUNDED))
+                .map(PaymentConverter::toAggregate);
+    }
 }

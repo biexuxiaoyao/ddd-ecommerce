@@ -30,14 +30,17 @@ public class Payment extends AggregateRoot<String> {
     private final String orderId;
     private final Money amount;
     private final PaymentChannel channel;
+    private final String payTraceId;
     private PaymentStatus status;
     private String thirdPartyTxnNo;
     private String refundTxnNo;
     private Instant paidAt;
     private Instant refundedAt;
+    private Instant refundRequestedAt;
+    private String refundTraceId;
     private Instant dispatchAfter;
 
-    Payment(String paymentNo, String orderId, Money amount, PaymentChannel channel) {
+    Payment(String paymentNo, String orderId, Money amount, PaymentChannel channel, String payTraceId) {
         Objects.requireNonNull(paymentNo, "支付单号不能为空");
         Objects.requireNonNull(orderId, "订单ID不能为空");
         Objects.requireNonNull(amount, "支付金额不能为空");
@@ -46,6 +49,7 @@ public class Payment extends AggregateRoot<String> {
         this.orderId = orderId;
         this.amount = amount;
         this.channel = channel;
+        this.payTraceId = payTraceId;
         this.status = PaymentStatus.CREATED;
     }
 
@@ -53,14 +57,17 @@ public class Payment extends AggregateRoot<String> {
     public static Payment reconstitute(String paymentNo, String orderId, Money amount,
                                        PaymentChannel channel, PaymentStatus status,
                                        String thirdPartyTxnNo, String refundTxnNo, Instant paidAt,
-                                       Instant refundedAt, Instant dispatchAfter) {
-        Payment payment = new Payment(paymentNo, orderId, amount, channel);
+                                       Instant refundedAt, Instant dispatchAfter, String payTraceId,
+                                       Instant refundRequestedAt, String refundTraceId) {
+        Payment payment = new Payment(paymentNo, orderId, amount, channel, payTraceId);
         payment.status = status;
         payment.thirdPartyTxnNo = thirdPartyTxnNo;
         payment.refundTxnNo = refundTxnNo;
         payment.paidAt = paidAt;
         payment.refundedAt = refundedAt;
         payment.dispatchAfter = dispatchAfter;
+        payment.refundRequestedAt = refundRequestedAt;
+        payment.refundTraceId = refundTraceId;
         return payment;
     }
 
@@ -93,9 +100,11 @@ public class Payment extends AggregateRoot<String> {
     }
 
     /** 取消订单的事务内保存退款意图。 */
-    public void requestRefund() {
+    public void requestRefund(Instant requestedAt, String traceId) {
         assertStatusIs(PaymentStatus.SUCCESS, "只有支付成功的支付单可以申请退款");
+        this.refundRequestedAt = Objects.requireNonNull(requestedAt);
         this.status = PaymentStatus.REFUND_PENDING;
+        this.refundTraceId = traceId;
         this.dispatchAfter = null;
     }
 

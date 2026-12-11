@@ -8,6 +8,11 @@ import java.util.List;
 public record ProductDTO(String productId, String name, String description,
                          String status, String statusDesc, List<SkuDTO> skus) {
 
+    /** 防御性拷贝，理由同 CartDTO。 */
+    public ProductDTO {
+        skus = skus == null ? null : List.copyOf(skus);
+    }
+
     public static ProductDTO from(Product product) {
         return new ProductDTO(product.getId().value(), product.getName(), product.getDescription(),
                 product.getStatus().name(), product.getStatus().getDescription(),

@@ -11,6 +11,11 @@ public record CopyDraftDTO(String draftId, String productId, String title, Strin
                            String status, String statusDesc, String reviewer,
                            String rejectReason, Instant createdAt) {
 
+    /** 防御性拷贝，理由同 CartDTO。 */
+    public CopyDraftDTO {
+        sellingPoints = sellingPoints == null ? null : List.copyOf(sellingPoints);
+    }
+
     public static CopyDraftDTO from(CopyDraft draft) {
         return new CopyDraftDTO(
                 draft.getId().value(),

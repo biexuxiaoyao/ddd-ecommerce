@@ -1,5 +1,6 @@
 package com.example.dddecommerce.application.order;
 
+import com.example.dddecommerce.application.access.CommerceAccess;
 import com.example.dddecommerce.domain.order.Order;
 import com.example.dddecommerce.domain.order.OrderDomainService;
 import com.example.dddecommerce.domain.order.OrderFactory;
@@ -17,6 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.HexFormat;
 
 @Service
@@ -29,6 +32,7 @@ class OrderCheckout {
     private final OrderDomainService orderDomainService;
     private final ProductCatalogPort productCatalogPort;
     private final DomainEventPublisher domainEventPublisher;
+    private final CommerceAccess access;
 
     record Result(String orderId, boolean replayed) {
     }
@@ -59,13 +63,20 @@ class OrderCheckout {
 
     private String createOrder(PlaceOrderCommand command) {
         orderDomainService.assertCustomerCanPlaceOrder(command.customerId());
-        var itemData = command.items().stream().map(item -> {
+        var itemData = new ArrayList<OrderItemData>();
+        var sellers = new HashSet<String>();
+        for (var item : command.items()) {
             var snapshot = productCatalogPort.getSnapshot(item.productId(), item.skuId());
-            return new OrderItemData(snapshot.productId(), snapshot.skuId(),
-                    snapshot.productName(), snapshot.price(), new Quantity(item.quantity()));
-        }).toList();
+            sellers.add(snapshot.sellerId());
+            itemData.add(new OrderItemData(snapshot.productId(), snapshot.skuId(),
+                    snapshot.productName(), snapshot.price(), new Quantity(item.quantity())));
+        }
+        String sellerId = sellers.size() == 1 ? sellers.iterator().next() : null;
+        if (access.enabled() && sellerId == null && !itemData.isEmpty()) {
+            throw new DomainException("订单商品必须归属同一商家，请分开下单");
+        }
         var address = new Address(command.province(), command.city(), command.district(), command.detail());
-        Order order = orderFactory.create(command.customerId(), address, itemData);
+        Order order = orderFactory.create(command.customerId(), sellerId, address, itemData);
         orderRepository.save(order);
         domainEventPublisher.publishAll(order.pullDomainEvents());
         return order.getId().value();

@@ -3,6 +3,12 @@ app:
     cache:
       enabled: true
       namespace: ${CATALOG_CACHE_NAMESPACE:ddd-ecommerce:dev:catalog}
+      # 进程内一级缓存（Caffeine）。
+      # ttl-seconds 是**一致性窗口**而不是性能参数：多实例之间 L1 不会互相通知，
+      # 最长脏读时间就等于这个值。调大它 = 允许更久的价格不一致。
+      local:
+        ttl-seconds: ${CATALOG_LOCAL_TTL_SECONDS:5}
+        max-size: ${CATALOG_LOCAL_MAX_SIZE:1000}
 
 spring:
   data:

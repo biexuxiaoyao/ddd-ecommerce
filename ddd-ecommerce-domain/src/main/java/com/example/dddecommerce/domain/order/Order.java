@@ -29,6 +29,7 @@ public class Order extends AggregateRoot<OrderId> {
 
     private final OrderId id;
     private final String customerId;
+    private final String sellerId;
     /** 订单项：聚合内部实体，列表不可变对外 */
     private final List<OrderItem> items;
     private final Address shippingAddress;
@@ -45,7 +46,7 @@ public class Order extends AggregateRoot<OrderId> {
     /**
      * 包内可见：只能由同包的 OrderFactory 调用（新建聚合，不注册事件）。
      */
-    Order(OrderId id, String customerId, List<OrderItem> items, Address shippingAddress) {
+    Order(OrderId id, String customerId, String sellerId, List<OrderItem> items, Address shippingAddress) {
         Objects.requireNonNull(id, "订单ID不能为空");
         Objects.requireNonNull(customerId, "买家ID不能为空");
         Objects.requireNonNull(shippingAddress, "收货地址不能为空");
@@ -54,6 +55,7 @@ public class Order extends AggregateRoot<OrderId> {
         }
         this.id = id;
         this.customerId = customerId;
+        this.sellerId = sellerId;
         this.items = List.copyOf(items);
         this.shippingAddress = shippingAddress;
         this.totalAmount = calculateTotalAmount();
@@ -62,11 +64,11 @@ public class Order extends AggregateRoot<OrderId> {
     }
 
     /** 仅供基础设施层仓储重建聚合使用：不校验业务创建路径、不产生领域事件。 */
-    public static Order reconstitute(OrderId id, String customerId, List<OrderItem> items,
+    public static Order reconstitute(OrderId id, String customerId, String sellerId, List<OrderItem> items,
                                      Address shippingAddress, Money totalAmount, OrderStatus status,
                                      Instant createdAt, Instant paidAt, Instant shippedAt,
                                      Instant completedAt, Instant cancelledAt, String cancelReason) {
-        Order order = new Order(id, customerId, items, shippingAddress);
+        Order order = new Order(id, customerId, sellerId, items, shippingAddress);
         order.totalAmount = totalAmount;
         order.status = status;
         order.createdAt = createdAt;
@@ -130,7 +132,7 @@ public class Order extends AggregateRoot<OrderId> {
     private Money calculateTotalAmount() {
         return items.stream()
                 .map(OrderItem::subtotal)
-                .reduce(Money.zero(), Money::add);
+                .reduce(Money::add).orElseGet(Money::zero);
     }
 
     private void assertCanTransitionTo(OrderStatus target) {

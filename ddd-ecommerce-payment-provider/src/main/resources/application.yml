@@ -2,6 +2,10 @@ server:
   address: 127.0.0.1
   port: 8091
 
+logging:
+  pattern:
+    level: "%5p [traceId=%X{traceId:-}]"
+
 spring:
   application:
     name: ecommerce-payment-provider

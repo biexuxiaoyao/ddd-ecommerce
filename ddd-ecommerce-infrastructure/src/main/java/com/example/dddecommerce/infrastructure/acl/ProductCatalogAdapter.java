@@ -34,6 +34,6 @@ public class ProductCatalogAdapter implements ProductCatalogPort {
                 .orElseThrow(() -> new ResourceNotFoundException("SKU不存在: " + skuId));
         product.assertOnSale();
         return new ProductSnapshot(product.getId().value(), sku.getId().value(),
-                product.getName(), sku.getPrice());
+                product.getName(), sku.getPrice(), product.getSellerId());
     }
 }

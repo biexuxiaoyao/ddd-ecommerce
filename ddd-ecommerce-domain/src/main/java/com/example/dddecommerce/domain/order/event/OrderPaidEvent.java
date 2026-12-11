@@ -21,6 +21,7 @@ public class OrderPaidEvent extends AbstractDomainEvent {
         this.orderId = orderId;
         this.totalAmount = totalAmount;
         this.paidAt = paidAt;
-        this.items = items;
+        // 防御性拷贝，理由同 OrderCreatedEvent
+        this.items = List.copyOf(items);
     }
 }

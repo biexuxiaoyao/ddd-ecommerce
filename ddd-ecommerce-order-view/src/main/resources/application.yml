@@ -2,9 +2,14 @@ server:
   address: 127.0.0.1
   port: 8092
 
+logging:
+  pattern:
+    level: "%5p [traceId=%X{traceId:-}]"
+
 app:
   events:
     topic: ${ORDER_PAID_TOPIC:ddd-ecommerce.dev.order-paid.v1}
+    dead-letter-topic: ${ORDER_VIEW_DLT:${app.events.topic}.view-dlt}
 
 spring:
   application:
@@ -18,6 +23,14 @@ spring:
       mode: always
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9092}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        delivery.timeout.ms: 8000
+        request.timeout.ms: 3000
+        max.block.ms: 3000
     consumer:
       group-id: ${ORDER_VIEW_GROUP:ddd-ecommerce.dev.order-view.v1}
       auto-offset-reset: earliest

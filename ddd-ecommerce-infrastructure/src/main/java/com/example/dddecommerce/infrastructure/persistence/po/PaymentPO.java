@@ -30,8 +30,11 @@ public class PaymentPO {
     @Column(name = "order_id", length = 32)
     private String orderId;
 
-    @Column(name = "amount", precision = 12, scale = 2)
+    @Column(name = "amount", precision = 14, scale = 4)
     private BigDecimal amount;
+
+    @Column(name = "currency", length = 3, nullable = false)
+    private String currency = "CNY";
 
     @Enumerated(EnumType.STRING)
     @Column(name = "channel", length = 20)
@@ -50,4 +53,12 @@ public class PaymentPO {
     private Instant paidAt;
     private Instant refundedAt;
     private Instant dispatchAfter;
+
+    @Column(name = "pay_trace_id", length = 32)
+    private String payTraceId;
+
+    @Column(name = "refund_trace_id", length = 32)
+    private String refundTraceId;
+
+    private Instant refundRequestedAt;
 }

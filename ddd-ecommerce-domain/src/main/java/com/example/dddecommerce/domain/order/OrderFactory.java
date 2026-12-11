@@ -22,6 +22,10 @@ public class OrderFactory {
      * @param itemData        订单项快照数据（名称/价格来自商品上下文的快照，见 ProductCatalogPort）
      */
     public Order create(String customerId, Address shippingAddress, List<OrderItemData> itemData) {
+        return create(customerId, null, shippingAddress, itemData);
+    }
+
+    public Order create(String customerId, String sellerId, Address shippingAddress, List<OrderItemData> itemData) {
         if (itemData == null || itemData.isEmpty()) {
             throw new EmptyOrderException("订单至少要有一个订单项");
         }
@@ -29,7 +33,7 @@ public class OrderFactory {
             throw new DomainException("同一订单不能包含重复的 SKU");
         }
         List<OrderItem> items = itemData.stream().map(OrderItem::new).toList();
-        Order order = new Order(OrderId.generate(), customerId, items, shippingAddress);
+        Order order = new Order(OrderId.generate(), customerId, sellerId, items, shippingAddress);
         // 聚合创建事件由工厂触发注册（与仓储重建路径分离）
         order.registerCreationEvent(itemData, Instant.now());
         return order;

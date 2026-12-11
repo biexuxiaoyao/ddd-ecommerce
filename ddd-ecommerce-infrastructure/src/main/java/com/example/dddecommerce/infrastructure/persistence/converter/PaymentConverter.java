@@ -22,14 +22,16 @@ public final class PaymentConverter {
     }
 
     public static Payment toAggregate(PaymentPO po) {
-        return Payment.reconstitute(po.getPaymentNo(), po.getOrderId(), Money.of(po.getAmount()),
+        return Payment.reconstitute(po.getPaymentNo(), po.getOrderId(), Money.of(po.getAmount(), po.getCurrency()),
                 po.getChannel(), po.getStatus(), po.getThirdPartyTxnNo(), po.getRefundTxnNo(),
-                po.getPaidAt(), po.getRefundedAt(), po.getDispatchAfter());
+                po.getPaidAt(), po.getRefundedAt(), po.getDispatchAfter(), po.getPayTraceId(),
+                po.getRefundRequestedAt(), po.getRefundTraceId());
     }
 
     private static void copyScalars(Payment payment, PaymentPO po) {
         po.setOrderId(payment.getOrderId());
         po.setAmount(payment.getAmount().amount());
+        po.setCurrency(payment.getAmount().currencyCode());
         po.setChannel(payment.getChannel());
         po.setStatus(payment.getStatus());
         po.setThirdPartyTxnNo(payment.getThirdPartyTxnNo());
@@ -37,5 +39,8 @@ public final class PaymentConverter {
         po.setPaidAt(payment.getPaidAt());
         po.setRefundedAt(payment.getRefundedAt());
         po.setDispatchAfter(payment.getDispatchAfter());
+        po.setPayTraceId(payment.getPayTraceId());
+        po.setRefundTraceId(payment.getRefundTraceId());
+        po.setRefundRequestedAt(payment.getRefundRequestedAt());
     }
 }

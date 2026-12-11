@@ -1,10 +1,12 @@
 package com.example.dddecommerce.application.copywriting;
 
+import com.example.dddecommerce.application.access.CommerceAccess;
 import com.example.dddecommerce.application.ai.AiOutputInvalidException;
 import com.example.dddecommerce.domain.catalog.Product;
 import com.example.dddecommerce.domain.catalog.ProductFactory;
 import com.example.dddecommerce.domain.catalog.ProductId;
 import com.example.dddecommerce.domain.catalog.ProductRepository;
+import com.example.dddecommerce.domain.catalog.SkuId;
 import com.example.dddecommerce.domain.catalog.SkuData;
 import com.example.dddecommerce.domain.copywriting.CopyDraft;
 import com.example.dddecommerce.domain.copywriting.CopyDraftId;
@@ -51,7 +53,8 @@ class ProductCopyApplicationServiceTest {
         drafts = new FakeCopyDraftRepository();
         publisher = new RecordingPublisher();
         generator = new StubGenerator();
-        service = new ProductCopyApplicationService(products, drafts, generator, new CopyPolicy(), publisher);
+        service = new ProductCopyApplicationService(products, drafts, generator, new CopyPolicy(), publisher,
+                new CommerceAccess(Optional.empty()));
         productId = product.getId().value();
     }
 
@@ -144,6 +147,11 @@ class ProductCopyApplicationServiceTest {
         }
 
         @Override
+        public void insert(Product product) {
+            save(product);
+        }
+
+        @Override
         public void save(Product product) {
             store.put(product.getId().value(), product);
         }
@@ -156,6 +164,11 @@ class ProductCopyApplicationServiceTest {
         @Override
         public Optional<Product> findForUpdate(ProductId id) {
             return find(id);
+        }
+
+        @Override
+        public Optional<Product> findBySkuId(SkuId id) {
+            return store.values().stream().filter(product -> product.findSku(id).isPresent()).findFirst();
         }
 
         @Override

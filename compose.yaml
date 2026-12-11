@@ -1,0 +1,149 @@
+# DDD 电商 · 容器化运行与资源实验环境
+#
+# ⚠️ 本项目**不自带中间件**。Redis / MySQL / Neo4j / Kafka / RocketMQ 全部复用
+#    共享的 db-stack（~/Projects/active/scripts/docker-db-stack），
+#    PostgreSQL 复用宿主机上长期运行的 postgres 容器。
+#    只有应用进程（app / order-view / payment-provider）由本文件管理。
+#
+# 设计目标不是"上生产"，而是给 JVM 加上**可观测的资源边界**：
+#   - cgroup 内存上限 → 能复现 OOMKilled(137) 与 OutOfMemoryError 的区别
+#   - CPU 配额       → 能复现 throttling 与 P99 尖刺
+#
+# 前置（见 docs/labs/docker/README.md）：
+#   1. db-stack 已启动：docker compose -f ../scripts/docker-db-stack/docker-compose.yml up -d
+#   2. 共享 PostgreSQL 的 ddd_ecommerce_dev 库已存在
+#   3. 本目录有 .env（由 scripts/init-env.sh 从 macOS Keychain 生成）
+#
+# 常用命令：
+#   docker compose up -d app
+#   docker compose --profile provider up -d
+#   docker compose --profile view up -d        # 需要 db-stack 的 kafka
+#   docker compose down
+#
+# 资源实验见 compose.lab.yaml
+
+name: ddd-ecommerce
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+
+  app:
+    build:
+      context: .
+      args:
+        JAR_FILE: ddd-ecommerce-bootstrap/target/ddd-ecommerce-bootstrap-1.0.0.jar
+    image: ddd-ecommerce-main:lab
+    ports:
+      - "127.0.0.1:${APP_HOST_PORT:-8080}:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: ${APP_PROFILES:-postgres,redis}
+      # 共享 PostgreSQL：宿主机上长期运行的 postgres 容器，已发布 127.0.0.1:5432。
+      # 容器内通过 host.docker.internal 访问（Docker Desktop 提供）。
+      POSTGRES_URL: jdbc:postgresql://host.docker.internal:5432/ddd_ecommerce_dev
+      POSTGRES_USER: ${POSTGRES_USER:-world_engine}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env 设置 POSTGRES_PASSWORD（来自 Keychain db-postgresql）}
+      # 共享 Redis：与 db-stack 同网络，用服务名访问。
+      # 必须带密码，db-stack 的 redis 用 --requirepass 启动。
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env 设置 REDIS_PASSWORD（来自 Keychain db-redis）}
+      # 共享 Kafka：db-stack 的 kafka（--profile kafka）。
+      # 走 INTERNAL 监听器（9094），宿主机侧仍可用 127.0.0.1:9092。
+      # 仅当 APP_PROFILES 里包含 kafka 时才真正生效。
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:9094}
+      # 键前缀按项目隔离，避免与其他项目抢同一个 Redis 命名空间
+      CATALOG_CACHE_NAMESPACE: ddd-ecommerce:docker:catalog
+      # 种子数据初始化是幂等的（已存在 P1 或已有在售商品则跳过）
+      APP_DEMO_SEED: "true"
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,metrics
+      # 优雅停机：把在途请求跑完再退出
+      APP_ARGS: "--server.shutdown=graceful --spring.lifecycle.timeout-per-shutdown-phase=20s"
+    volumes:
+      - dumps:/dumps
+    networks:
+      - default
+      - db-stack
+    healthcheck:
+      # 镜像内没有 curl，用 bash 的 /dev/tcp 做端口探活
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080' || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 40s
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 1g
+
+  order-view:
+    build:
+      context: .
+      args:
+        JAR_FILE: ddd-ecommerce-order-view/target/ddd-ecommerce-order-view-1.0.0.jar
+    image: ddd-ecommerce-order-view:lab
+    profiles: ["view"]
+    ports:
+      - "127.0.0.1:${VIEW_HOST_PORT:-8092}:8092"
+    environment:
+      # 该模块 application.yml 里写死了 server.address=127.0.0.1，
+      # 容器内必须改成 0.0.0.0，否则 Docker 端口映射无法转发。
+      APP_ARGS: "--server.address=0.0.0.0"
+      # 复用 db-stack 的 kafka：必须用 INTERNAL 监听器 9094。
+      # 用 9092 会命中 EXTERNAL 监听器，它对外通告 127.0.0.1:9092，
+      # 容器再连自己的 localhost 就会失败（这是最坑的一条）。
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:9094}
+      ORDER_VIEW_DB_URL: "jdbc:h2:file:/data/view;MODE=PostgreSQL;DB_CLOSE_ON_EXIT=FALSE"
+    volumes:
+      - viewdata:/data
+      - dumps:/dumps
+    networks:
+      - default
+      - db-stack
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512m
+
+  payment-provider:
+    build:
+      context: .
+      args:
+        JAR_FILE: ddd-ecommerce-payment-provider/target/ddd-ecommerce-payment-provider-1.0.0.jar
+    image: ddd-ecommerce-payment-provider:lab
+    profiles: ["provider"]
+    ports:
+      - "127.0.0.1:${PROVIDER_HOST_PORT:-8091}:8091"
+    environment:
+      # 同上：yml 里绑的是 127.0.0.1，容器内要放开
+      APP_ARGS: "--server.address=0.0.0.0 --app.provider.charge-delay-ms=${PROVIDER_CHARGE_MS:-0} --app.provider.response-delay-ms=${PROVIDER_RESPONSE_MS:-0} --app.provider.refund-response-delay-ms=${PROVIDER_REFUND_MS:-0}"
+      PAYMENT_PROVIDER_DB_URL: "jdbc:h2:file:/data/ledger;DB_CLOSE_ON_EXIT=FALSE"
+    volumes:
+      - providerdata:/data
+      - dumps:/dumps
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512m
+
+networks:
+  # 共享中间件网络：复用 db-stack 已有的网络，用服务名（redis / kafka）访问
+  db-stack:
+    external: true
+    name: db-stack_default
+
+volumes:
+  viewdata:
+  providerdata:
+  # 堆转储与 GC 日志集中在这里，方便宿主机直接打开
+  dumps:

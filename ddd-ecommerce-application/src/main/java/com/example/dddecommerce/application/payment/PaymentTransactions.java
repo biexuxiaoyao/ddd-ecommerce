@@ -1,5 +1,7 @@
 package com.example.dddecommerce.application.payment;
 
+import com.example.dddecommerce.application.access.CommerceAccess;
+import com.example.dddecommerce.application.observation.TradeTrace;
 import com.example.dddecommerce.application.order.OrderPaymentWindow;
 import com.example.dddecommerce.domain.order.InvalidOrderStateException;
 import com.example.dddecommerce.domain.order.Order;
@@ -36,17 +38,20 @@ class PaymentTransactions {
     private final DomainEventPublisher events;
     private final Clock clock;
     private final OrderPaymentWindow paymentWindow;
+    private final CommerceAccess access;
+    private final PaymentReviews reviews;
 
     record Preparation(Payment payment, boolean shouldCallChannel) {
     }
 
-    record Completion(Payment payment, boolean changed) {
+    record Completion(Payment payment, boolean changed, boolean reviewRequired) {
     }
 
     /** 在短事务中取得支付资格并保存支付号。 */
     @Transactional
     public Preparation prepare(PayOrderCommand command) {
         Order order = lockOrder(command.orderId());
+        access.requireBuyer(order.getCustomerId());
         PaymentChannel channel = PaymentChannel.of(command.channel());
 
         if (order.getStatus() == OrderStatus.CREATED) {
@@ -54,7 +59,7 @@ class PaymentTransactions {
                 throw new InvalidOrderStateException("订单已超过支付期限");
             }
             order.beginPayment();
-            Payment payment = factory.start(order.getId().value(), order.getTotalAmount(), channel);
+            Payment payment = factory.start(order.getId().value(), order.getTotalAmount(), channel, TradeTrace.current());
             payment.claimDispatch(clock.instant(), DISPATCH_LEASE);
             payments.save(payment);
             orders.save(order);
@@ -111,13 +116,18 @@ class PaymentTransactions {
     }
 
     @Transactional
-    public boolean completeRefund(Payment attempt, String transactionNo) {
+    public boolean completeRefund(Payment attempt, PaymentGatewayResponse receipt) {
         lockOrder(attempt.getOrderId());
         Payment payment = find(attempt.getId());
         if (payment.getStatus() != PaymentStatus.REFUND_PENDING) {
             return false;
         }
-        payment.markRefunded(transactionNo);
+        if (!receipt.confirms(payment.getId(), payment.getAmount(), payment.getChannel())) {
+            reviews.record(payment, "REFUND", receipt, clock.instant());
+            return false;
+        }
+        reviews.resolve(payment.getId(), "REFUND", clock.instant());
+        payment.markRefunded(receipt.transactionNo());
         payments.save(payment);
         events.publishAll(payment.pullDomainEvents());
         return true;
@@ -133,14 +143,28 @@ class PaymentTransactions {
     public Completion complete(Payment attempt, PaymentGatewayResponse response) {
         Order order = lockOrder(attempt.getOrderId());
         Payment payment = find(attempt.getId());
+        if (response.success() && (!response.confirms(payment.getId(), payment.getAmount(), payment.getChannel())
+                || payment.getStatus() == PaymentStatus.FAILED
+                || (payment.getStatus() != PaymentStatus.CREATED
+                    && !response.transactionNo().equals(payment.getThirdPartyTxnNo())))) {
+            reviews.record(payment, "PAYMENT", response, clock.instant());
+            return new Completion(payment, false, true);
+        }
         if (payment.getStatus() != PaymentStatus.CREATED) {
-            return new Completion(payment, false);
+            if (response.success()) {
+                reviews.resolve(payment.getId(), "PAYMENT", clock.instant());
+            }
+            return new Completion(payment, false, false);
+        }
+        if (!response.success() && reviews.isOpen(payment.getId(), "PAYMENT")) {
+            return new Completion(payment, false, true);
         }
         if (order.getStatus() != OrderStatus.PAYMENT_PENDING) {
             throw new InvalidOrderStateException("订单未处于支付处理中：" + order.getId().value());
         }
 
         if (response.success()) {
+            reviews.resolve(payment.getId(), "PAYMENT", clock.instant());
             payment.markSuccess(response.transactionNo());
         } else {
             payment.markFailed(response.message());
@@ -149,7 +173,15 @@ class PaymentTransactions {
         }
         payments.save(payment);
         events.publishAll(payment.pullDomainEvents());
-        return new Completion(payment, true);
+        return new Completion(payment, true, false);
+    }
+
+    @Transactional
+    public Completion confirmNotification(PaymentGatewayResponse response) {
+        var payment = find(response.paymentNo());
+        try (var ignored = TradeTrace.open(payment.getPayTraceId())) {
+            return complete(payment, response);
+        }
     }
 
     private Order lockOrder(String orderId) {

@@ -4,9 +4,11 @@ import com.example.dddecommerce.domain.catalog.Product;
 import com.example.dddecommerce.domain.catalog.ProductId;
 import com.example.dddecommerce.domain.catalog.ProductRepository;
 import com.example.dddecommerce.domain.catalog.ProductStatus;
+import com.example.dddecommerce.domain.catalog.SkuId;
 import com.example.dddecommerce.infrastructure.persistence.converter.ProductConverter;
 import com.example.dddecommerce.infrastructure.persistence.jpa.ProductJpaRepository;
 import com.example.dddecommerce.infrastructure.persistence.po.ProductPO;
+import jakarta.persistence.EntityManager;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
@@ -19,6 +21,12 @@ import java.util.Optional;
 public class ProductRepositoryImpl implements ProductRepository {
 
     private final ProductJpaRepository jpa;
+    private final EntityManager entityManager;
+
+    @Override
+    public void insert(Product product) {
+        entityManager.persist(ProductConverter.toPO(product));
+    }
 
     @Override
     public void save(Product product) {
@@ -39,6 +47,11 @@ public class ProductRepositoryImpl implements ProductRepository {
     @Override
     public Optional<Product> findForUpdate(ProductId id) {
         return jpa.findForUpdate(id.value()).map(ProductConverter::toAggregate);
+    }
+
+    @Override
+    public Optional<Product> findBySkuId(SkuId id) {
+        return jpa.findBySkuId(id.value()).map(ProductConverter::toAggregate);
     }
 
     @Override

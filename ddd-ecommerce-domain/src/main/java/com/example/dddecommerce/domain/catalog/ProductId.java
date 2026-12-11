@@ -1,19 +1,16 @@
 package com.example.dddecommerce.domain.catalog;
 
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicLong;
 
-/** 商品标识值对象。演示环境使用自增序号（生产环境应替换为分布式 ID）。 */
+/** 商品标识值对象，保留对历史商品号的读取。 */
 public record ProductId(String value) {
-
-    private static final AtomicLong SEQ = new AtomicLong();
 
     public ProductId {
         Objects.requireNonNull(value, "商品ID不能为空");
     }
 
     public static ProductId generate() {
-        return new ProductId("P" + SEQ.incrementAndGet());
+        return new ProductId(CatalogId.generate("P-"));
     }
 
     public static ProductId of(String value) {

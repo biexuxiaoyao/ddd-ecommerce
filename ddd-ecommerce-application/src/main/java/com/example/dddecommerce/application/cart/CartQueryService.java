@@ -1,5 +1,6 @@
 package com.example.dddecommerce.application.cart;
 
+import com.example.dddecommerce.application.access.CommerceAccess;
 import com.example.dddecommerce.application.cart.dto.CartDTO;
 import com.example.dddecommerce.domain.cart.Cart;
 import com.example.dddecommerce.domain.cart.CartRepository;
@@ -15,9 +16,11 @@ import java.util.List;
 public class CartQueryService {
 
     private final CartRepository cartRepository;
+    private final CommerceAccess access;
 
     @Transactional(readOnly = true)
     public CartDTO getCart(String customerId) {
+        access.requireBuyer(customerId);
         return cartRepository.findByCustomerId(customerId)
                 .map(CartDTO::from)
                 .orElse(new CartDTO(customerId, List.of(), "¥0.00"));

@@ -27,14 +27,17 @@ public class SkuPO {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "sku_id", length = 32)
+    @Column(name = "sku_id", length = 32, unique = true)
     private String skuId;
 
     @Column(name = "spec", length = 64)
     private String spec;
 
-    @Column(name = "price", precision = 12, scale = 2)
+    @Column(name = "price", precision = 14, scale = 4)
     private BigDecimal price;
+
+    @Column(name = "currency", length = 3, nullable = false)
+    private String currency = "CNY";
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "product_id")

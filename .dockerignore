@@ -1,0 +1,44 @@
+# 构建上下文裁剪。
+#
+# 关键约束：四个 Spring Boot fat jar 必须能进上下文（合计约 200MB），
+# 否则 COPY ${JAR_FILE} 会失败。
+#
+# ⚠️ 不要用「先 ** 全排除、再用 ! 放行」的写法：
+#    Docker 会直接跳过被排除的目录，不再向下遍历，
+#    导致 !*/target/*.jar 永远匹配不到，构建上下文只剩几 KB。
+#    这里改成显式列出要排除的目录，安全且可预期。
+
+# VCS / IDE
+.git
+.gitignore
+.idea
+*.iml
+
+# 文档（实验源码在运行时以 volume 挂载，不需要进镜像）
+docs/
+README.md
+
+# compose 与 Docker 自身描述文件
+compose*.yml
+compose*.yaml
+Dockerfile
+.dockerignore
+
+# target 下的非产物目录（jar 本身保留）
+**/target/classes/
+**/target/test-classes/
+**/target/maven-status/
+**/target/maven-archiver/
+**/target/surefire-reports/
+**/target/failsafe-reports/
+**/target/generated-sources/
+**/target/generated-test-sources/
+**/target/antrun/
+**/target/*.jar.original
+**/target/*.jar.tmp
+
+# 运行时数据目录（H2 文件库、渠道账本）
+.order-view-dev/
+.payment-provider-dev/
+.payment-provider-*/
+.tcc-lab*/

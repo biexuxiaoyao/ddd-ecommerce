@@ -1,0 +1,20 @@
+spring:
+  main:
+    web-application-type: none
+  flyway:
+    enabled: false
+  jpa:
+    hibernate:
+      ddl-auto: validate
+app:
+  demo:
+    seed: false
+  payment:
+    recovery:
+      enabled: false
+  orders:
+    expiry:
+      enabled: false
+  events:
+    kafka:
+      enabled: false

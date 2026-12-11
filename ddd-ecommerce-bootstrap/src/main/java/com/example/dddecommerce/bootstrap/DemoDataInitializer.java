@@ -2,8 +2,10 @@ package com.example.dddecommerce.bootstrap;
 
 import com.example.dddecommerce.domain.catalog.Product;
 import com.example.dddecommerce.domain.catalog.ProductFactory;
+import com.example.dddecommerce.domain.catalog.ProductId;
 import com.example.dddecommerce.domain.catalog.ProductRepository;
 import com.example.dddecommerce.domain.catalog.SkuData;
+import com.example.dddecommerce.domain.catalog.SkuId;
 import com.example.dddecommerce.domain.inventory.Inventory;
 import com.example.dddecommerce.domain.inventory.InventoryRepository;
 import com.example.dddecommerce.domain.shared.model.Money;
@@ -30,19 +32,20 @@ public class DemoDataInitializer implements CommandLineRunner {
     @Override
     @Transactional
     public void run(String... args) {
-        if (!productRepository.findOnSale().isEmpty()) {
+        if (productRepository.find(ProductId.of("P1")).isPresent() || !productRepository.findOnSale().isEmpty()) {
             return;
         }
-        Product iphone = productFactory.create("iPhone 15", "Apple iPhone 15 旗舰手机", List.of(
+        var skuIds = List.of("S1", "S2", "S3", "S4").iterator();
+        Product iphone = productFactory.create(ProductId.of("P1"), "seller-a", "iPhone 15", "Apple iPhone 15 旗舰手机", List.of(
                 new SkuData("黑色/256GB", Money.ofYuan("5999.00")),
-                new SkuData("白色/512GB", Money.ofYuan("6999.00"))));
-        Product headphone = productFactory.create("索尼 WH-1000XM5 降噪耳机", "头戴式无线降噪耳机", List.of(
-                new SkuData("黑色", Money.ofYuan("2299.00"))));
-        Product cup = productFactory.create("米家保温杯 500ml", "316L不锈钢内胆保温杯", List.of(
-                new SkuData("标准版", Money.ofYuan("99.00"))));
-        productRepository.save(iphone);
-        productRepository.save(headphone);
-        productRepository.save(cup);
+                new SkuData("白色/512GB", Money.ofYuan("6999.00"))), () -> SkuId.of(skuIds.next()));
+        Product headphone = productFactory.create(ProductId.of("P2"), "seller-a", "索尼 WH-1000XM5 降噪耳机", "头戴式无线降噪耳机", List.of(
+                new SkuData("黑色", Money.ofYuan("2299.00"))), () -> SkuId.of(skuIds.next()));
+        Product cup = productFactory.create(ProductId.of("P3"), "seller-b", "米家保温杯 500ml", "316L不锈钢内胆保温杯", List.of(
+                new SkuData("标准版", Money.ofYuan("99.00"))), () -> SkuId.of(skuIds.next()));
+        productRepository.insert(iphone);
+        productRepository.insert(headphone);
+        productRepository.insert(cup);
 
         seedStock(iphone, 50);
         seedStock(headphone, 100);

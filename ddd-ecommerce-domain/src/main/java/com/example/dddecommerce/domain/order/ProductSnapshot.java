@@ -10,7 +10,7 @@ import java.util.Objects;
  * DDD 要点：订单上下文不直接复用商品上下文的 Product 聚合，
  * 而是定义自己需要的最小快照模型 —— 每个限界上下文都拥有"自己的模型"。
  */
-public record ProductSnapshot(String productId, String skuId, String productName, Money price) {
+public record ProductSnapshot(String productId, String skuId, String productName, Money price, String sellerId) {
 
     public ProductSnapshot {
         Objects.requireNonNull(productId, "商品ID不能为空");

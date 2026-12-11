@@ -9,4 +9,13 @@ import java.util.List;
  */
 public record PlaceOrderCommand(String customerId, String province, String city,
                                 String district, String detail, List<OrderItemCommand> items) {
+
+    /**
+     * 命令是不可变的输入快照。
+     * 拷贝一份，避免调用方在下单编排过程中改动条目列表，
+     * 导致"幂等指纹"与"实际下单内容"不一致。
+     */
+    public PlaceOrderCommand {
+        items = items == null ? null : List.copyOf(items);
+    }
 }

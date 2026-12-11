@@ -21,6 +21,8 @@
     <properties>
         <java.version>17</java.version>
         <spring-ai.version>1.1.8</spring-ai.version>
+        <jacoco.version>0.8.16</jacoco.version>
+        <spotbugs.plugin.version>4.10.5.0</spotbugs.plugin.version>
     </properties>
 
     <dependencyManagement>
@@ -45,6 +47,61 @@
                     <proc>full</proc>
                 </configuration>
             </plugin>
+
+            <!-- ============================================================
+                 质量门禁 1/2：JaCoCo 覆盖率
+                 目的不是攀比数字，而是让"哪些代码从来没被跑过"可见。
+                 报告：target/site/jacoco/index.html
+                 ============================================================ -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco.version}</version>
+                <executions>
+                    <execution>
+                        <id>jacoco-prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>jacoco-report</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- ============================================================
+                 质量门禁 2/2：SpotBugs 静态分析
+                 只绑定到 verify 阶段（mvn verify），不影响日常 mvn test 的速度。
+                 排除规则见 config/spotbugs-exclude.xml —— 每条例外都要写清理由，
+                 否则过滤器会变成"把问题藏起来"的工具。
+                 ============================================================ -->
+            <plugin>
+                <groupId>com.github.spotbugs</groupId>
+                <artifactId>spotbugs-maven-plugin</artifactId>
+                <version>${spotbugs.plugin.version}</version>
+                <configuration>
+                    <effort>Max</effort>
+                    <threshold>Medium</threshold>
+                    <excludeFilterFile>${maven.multiModuleProjectDirectory}/config/spotbugs-exclude.xml</excludeFilterFile>
+                    <!-- 门禁：发现未排除的 bug 就让构建失败。
+                         排除规则必须写明理由，见 config/spotbugs-exclude.xml -->
+                    <failOnError>true</failOnError>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>spotbugs-check</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
         </plugins>
     </build>
 
@@ -57,5 +114,7 @@
         <module>ddd-ecommerce-payment-provider</module>
         <module>ddd-ecommerce-order-view</module>
         <module>ddd-ecommerce-tcc-lab</module>
+        <!-- 覆盖率聚合挂载点：必须放在最后，等其它模块的 jacoco.exec 都产生后再汇总 -->
+        <module>ddd-ecommerce-coverage</module>
     </modules>
 </project>

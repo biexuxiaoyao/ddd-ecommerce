@@ -1,5 +1,6 @@
 package com.example.dddecommerce.bootstrap.events;
 
+import com.example.dddecommerce.application.observation.TradeTrace;
 import com.example.dddecommerce.domain.order.event.OrderPaidEvent;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -30,15 +31,15 @@ class OrderPaidOutbox {
     @Transactional(propagation = Propagation.MANDATORY)
     public void record(OrderPaidEvent event) {
         var message = new PaidMessage(event.getEventId(), event.getOrderId(), event.getPaidAt(),
-                event.getTotalAmount().amount());
+                event.getTotalAmount().amount(), event.getTotalAmount().currencyCode());
         String payload;
         try {
             payload = json.writeValueAsString(message);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("订单支付事件不可序列化", e);
         }
-        jdbc.sql("INSERT INTO t_order_paid_outbox (event_id, order_id, payload) VALUES (?, ?, ?)")
-                .params(message.eventId(), message.orderId(), payload).update();
+        jdbc.sql("INSERT INTO t_order_paid_outbox (event_id, order_id, payload, trace_id) VALUES (?, ?, ?, ?)")
+                .params(message.eventId(), message.orderId(), payload, TradeTrace.current()).update();
     }
 
     /** 提交租约后才允许投递，发送期间无需持有数据库锁。 */
@@ -56,9 +57,9 @@ class OrderPaidOutbox {
                 SET claim_token = ?, claim_until = CURRENT_TIMESTAMP + INTERVAL '15 seconds'
                 FROM candidate
                 WHERE candidate.event_id = outbox.event_id
-                RETURNING outbox.event_id, outbox.order_id, outbox.payload
+                RETURNING outbox.event_id, outbox.order_id, outbox.payload, outbox.trace_id
                 """).param(token).query((row, i) -> new Delivery(row.getObject("event_id", UUID.class),
-                row.getString("order_id"), row.getString("payload"), token)).optional();
+                row.getString("order_id"), row.getString("payload"), row.getString("trace_id"), token)).optional();
     }
 
     @Transactional
@@ -70,9 +71,9 @@ class OrderPaidOutbox {
                 """).params(delivery.eventId(), delivery.claimToken()).update();
     }
 
-    record Delivery(UUID eventId, String orderId, String payload, UUID claimToken) {
+    record Delivery(UUID eventId, String orderId, String payload, String traceId, UUID claimToken) {
     }
 
-    record PaidMessage(UUID eventId, String orderId, Instant paidAt, BigDecimal amount) {
+    record PaidMessage(UUID eventId, String orderId, Instant paidAt, BigDecimal amount, String currency) {
     }
 }

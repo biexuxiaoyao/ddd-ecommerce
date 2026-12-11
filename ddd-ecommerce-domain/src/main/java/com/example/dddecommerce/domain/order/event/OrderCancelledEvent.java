@@ -19,6 +19,7 @@ public class OrderCancelledEvent extends AbstractDomainEvent {
         this.orderId = orderId;
         this.customerId = customerId;
         this.reason = reason;
-        this.items = items;
+        // 防御性拷贝，理由同 OrderCreatedEvent
+        this.items = List.copyOf(items);
     }
 }

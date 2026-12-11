@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SpotBugs 排除规则。
+
+  原则：每条例外都必须写清「为什么这里不是问题」。
+  过滤器的用途是消除误报，不是把问题藏起来——一旦有人为了过构建往这里塞规则，
+  下一次真正的 bug 也会被一起藏掉。
+
+  历史：
+    2026-12-09 首次接入时共 45 个发现，其中 17 个是真问题，已修（见 README）。
+    修完后剩 27 个，全部为误报，对应下面三条规则。
+-->
+<FindBugsFilter>
+
+    <!--
+      1) CT_CONSTRUCTOR_THROW（16 处）
+
+      SpotBugs 认为「构造器可能抛异常」会留下部分初始化的对象，存在 Finalizer 攻击风险。
+
+      在本项目里，构造器抛异常恰恰是**故意设计**：
+        - 领域聚合（Order / Inventory / Product / Cart / Payment）在构造器里校验不变量，
+          非法状态根本不该被创建出来 —— 这正是充血模型的核心；
+        - Spring 组件在构造器里校验注入的配置（如 RedisTradeAdmission 的命名空间、窗口）。
+      消除风险的前提是「存在 finalize()」或「可被子类化」。这两类类都没有 finalize()，
+      也没有对不受信代码开放继承，因此风险不成立。
+    -->
+    <Match>
+        <Bug pattern="CT_CONSTRUCTOR_THROW"/>
+    </Match>
+
+    <!--
+      2) UUF_UNUSED_FIELD（7 处，仅在持久化 PO 上）
+
+      SpotBugs 只分析 Java 字节码的读写，看不到 Hibernate 的**字段反射**。
+      这些字段在 Java 代码里确实"从不读取"——它们由 JPA 负责回填、由 SQL 负责写入，
+      属于持久化模型的职责。真正的读写路径走的是 JdbcClient 原生 SQL（对账、审查表），
+      不经 PO。
+
+      范围刻意限定到 persistence.po 包：如果业务代码里出现未使用字段，仍然会报。
+    -->
+    <Match>
+        <Class name="~com\.example\.dddecommerce\.infrastructure\.persistence\.po\..*"/>
+        <Bug pattern="UUF_UNUSED_FIELD"/>
+    </Match>
+
+    <!--
+      3) EI_EXPOSE_REP2（3 处）
+
+      这三处构造函数保存的是**容器注入的单例协作对象**，不是业务数据：
+        - AfterSalesPayloadParser / CopyPayloadParser 保存 ObjectMapper
+        - PaymentStatementReconciliation 保存 PaymentStatementStore / TransactionTemplate / Clock
+
+      Spring 的依赖注入本质上就是"把一个共享单例交给另一个单例"，
+      对这类对象做防御性拷贝既无意义也会破坏单例语义。
+      注意：业务数据（List 类型的 DTO / 事件 / 命令）已经做了 List.copyOf，
+      不在此例外范围内 —— 那些告警是真问题，已修。
+    -->
+    <Match>
+        <Or>
+            <Class name="com.example.dddecommerce.infrastructure.ai.AfterSalesPayloadParser"/>
+            <Class name="com.example.dddecommerce.infrastructure.ai.CopyPayloadParser"/>
+            <Class name="com.example.dddecommerce.application.payment.PaymentStatementReconciliation"/>
+        </Or>
+        <Bug pattern="EI_EXPOSE_REP2"/>
+    </Match>
+
+</FindBugsFilter>

@@ -22,4 +22,6 @@ public interface PaymentJpaRepository extends JpaRepository<PaymentPO, String> {
     List<PaymentPO> findDispatchDue(PaymentStatus status, Instant now, Pageable page);
 
     Optional<PaymentPO> findByOrderIdAndStatus(String orderId, PaymentStatus status);
+
+    Optional<PaymentPO> findByOrderIdAndStatusIn(String orderId, List<PaymentStatus> statuses);
 }

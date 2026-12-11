@@ -29,6 +29,9 @@ public class ProductPO {
     @Column(name = "product_id", length = 32)
     private String productId;
 
+    @Column(name = "seller_id", length = 64, updatable = false)
+    private String sellerId;
+
     @Column(name = "name", length = 128)
     private String name;
 

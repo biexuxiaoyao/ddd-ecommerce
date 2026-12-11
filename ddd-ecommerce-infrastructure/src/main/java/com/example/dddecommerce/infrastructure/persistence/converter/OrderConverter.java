@@ -26,6 +26,7 @@ public final class OrderConverter {
     public static OrderPO toPO(Order order) {
         OrderPO po = new OrderPO();
         po.setOrderId(order.getId().value());
+        po.setSellerId(order.getSellerId());
         copyScalars(order, po);
         List<OrderItemPO> itemPOs = order.getItems().stream().map(item -> toItemPO(item, po)).toList();
         po.setItems(new java.util.ArrayList<>(itemPOs));
@@ -41,11 +42,11 @@ public final class OrderConverter {
     public static Order toAggregate(OrderPO po) {
         List<OrderItem> items = po.getItems().stream()
                 .map(item -> OrderItem.reconstitute(item.getSkuId(), item.getProductId(),
-                        item.getProductName(), Money.of(item.getUnitPrice()), new Quantity(item.getQuantity())))
+                        item.getProductName(), Money.of(item.getUnitPrice(), item.getCurrency()), new Quantity(item.getQuantity())))
                 .toList();
         Address address = new Address(po.getProvince(), po.getCity(), po.getDistrict(), po.getDetail());
-        return Order.reconstitute(new OrderId(po.getOrderId()), po.getCustomerId(), items, address,
-                Money.of(po.getTotalAmount()), po.getStatus(), po.getCreatedAt(), po.getPaidAt(),
+        return Order.reconstitute(new OrderId(po.getOrderId()), po.getCustomerId(), po.getSellerId(), items, address,
+                Money.of(po.getTotalAmount(), po.getCurrency()), po.getStatus(), po.getCreatedAt(), po.getPaidAt(),
                 po.getShippedAt(), po.getCompletedAt(), po.getCancelledAt(), po.getCancelReason());
     }
 
@@ -56,6 +57,7 @@ public final class OrderConverter {
         po.setDistrict(order.getShippingAddress().district());
         po.setDetail(order.getShippingAddress().detail());
         po.setTotalAmount(order.getTotalAmount().amount());
+        po.setCurrency(order.getTotalAmount().currencyCode());
         po.setStatus(order.getStatus());
         po.setCreatedAt(order.getCreatedAt());
         po.setPaidAt(order.getPaidAt());
@@ -71,6 +73,7 @@ public final class OrderConverter {
         itemPO.setProductId(item.getProductId());
         itemPO.setProductName(item.getProductName());
         itemPO.setUnitPrice(item.getUnitPrice().amount());
+        itemPO.setCurrency(item.getUnitPrice().currencyCode());
         itemPO.setQuantity(item.getQuantity().value());
         itemPO.setOrder(orderPO);
         return itemPO;

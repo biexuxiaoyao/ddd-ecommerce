@@ -1,0 +1,14 @@
+package com.example.dddecommerce.interfaces.web;
+
+import com.example.dddecommerce.application.protection.TradeAdmission.Route;
+
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+
+@Target(ElementType.METHOD)
+@Retention(RetentionPolicy.RUNTIME)
+@interface TradeLimited {
+    Route value();
+}

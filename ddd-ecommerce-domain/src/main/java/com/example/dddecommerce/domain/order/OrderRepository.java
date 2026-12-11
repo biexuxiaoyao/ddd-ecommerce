@@ -23,7 +23,11 @@ public interface OrderRepository {
 
     List<OrderId> findUnpaidCreatedBy(Instant cutoff, int limit);
 
-    List<Order> findByCustomer(String customerId);
+    // 注：原先的 findByCustomer(String) 已移除。
+    // 它只被订单列表用，而列表是典型的读模型场景 —— 现在由应用层的
+    // OrderSummaries 端口 + 基础设施层的 JdbcOrderSummaries 投影实现承担，
+    // 不再为了一个列表项去加载整单聚合。
+    // 仓储（聚合）只保留命令侧真正需要的加载方法。
 
     long countByCustomerAndStatuses(String customerId, List<OrderStatus> statuses);
 }

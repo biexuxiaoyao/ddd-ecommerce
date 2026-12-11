@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.example</groupId>
+        <artifactId>ddd-ecommerce</artifactId>
+        <version>1.0.0</version>
+    </parent>
+
+    <artifactId>ddd-ecommerce-coverage</artifactId>
+    <packaging>pom</packaging>
+    <name>ddd-ecommerce-coverage</name>
+    <description>
+        覆盖率聚合模块：不产出代码，只把各模块的 jacoco.exec 汇总成一份报告。
+    </description>
+
+    <!--
+      为什么需要这个空模块：
+
+      jacoco:report 默认只统计「本模块自己的测试」。本项目的集成测试集中在
+      ddd-ecommerce-bootstrap（一个 @SpringBootTest 就能跑遍 application 和
+      infrastructure），于是在单模块报告里会出现：
+
+          application      7.5%   ← 假象：它的代码几乎都经由 bootstrap 测试执行
+          bootstrap       14.6%   ← 同样被低估
+
+      各模块的数字加起来毫无意义。jacoco:report-aggregate 会把 reactor 里
+      所有依赖模块的 target/jacoco.exec 合并后再统计，得到唯一可信的总数。
+
+      这个模块没有任何生产代码，只是为了给 report-aggregate 一个挂载点。
+    -->
+
+    <dependencies>
+        <dependency>
+            <groupId>com.example</groupId>
+            <artifactId>ddd-ecommerce-domain</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
+            <artifactId>ddd-ecommerce-application</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
+            <artifactId>ddd-ecommerce-infrastructure</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
+            <artifactId>ddd-ecommerce-interfaces</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
+            <artifactId>ddd-ecommerce-bootstrap</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
+            <artifactId>ddd-ecommerce-payment-provider</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
+            <artifactId>ddd-ecommerce-order-view</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
+            <artifactId>ddd-ecommerce-tcc-lab</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>jacoco-report-aggregate</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report-aggregate</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <!-- 本模块只是覆盖率挂载点，不做静态分析，也不发布 -->
+            <plugin>
+                <groupId>com.github.spotbugs</groupId>
+                <artifactId>spotbugs-maven-plugin</artifactId>
+                <configuration>
+                    <skip>true</skip>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

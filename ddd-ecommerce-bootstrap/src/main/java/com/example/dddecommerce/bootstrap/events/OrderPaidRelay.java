@@ -1,7 +1,9 @@
 package com.example.dddecommerce.bootstrap.events;
 
+import com.example.dddecommerce.application.observation.TradeTrace;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -12,6 +14,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -52,14 +55,19 @@ class OrderPaidRelay {
     }
 
     private boolean publish(OrderPaidOutbox.Delivery event) {
-        try {
-            kafka.send(topic, event.orderId(), event.payload()).get(9, TimeUnit.SECONDS);
-            outbox.acknowledge(event);
-            return true;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (ExecutionException | TimeoutException | RuntimeException e) {
-            log.warn("订单事件待重新投递 eventId={} orderId={}", event.eventId(), event.orderId(), e);
+        try (var ignored = TradeTrace.open(event.traceId())) {
+            try {
+                var message = new ProducerRecord<>(topic, event.orderId(), event.payload());
+                message.headers().add(TradeTrace.KAFKA_HEADER, TradeTrace.current().getBytes(StandardCharsets.US_ASCII));
+                kafka.send(message).get(9, TimeUnit.SECONDS);
+                outbox.acknowledge(event);
+                log.info("订单事件已投递 eventId={} orderId={}", event.eventId(), event.orderId());
+                return true;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (ExecutionException | TimeoutException | RuntimeException e) {
+                log.warn("订单事件待重新投递 eventId={} orderId={}", event.eventId(), event.orderId(), e);
+            }
         }
         return false;
     }

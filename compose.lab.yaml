@@ -1,0 +1,106 @@
+# 资源压力实验：在受控容器里制造内存 / CPU 问题，宿主机不受影响。
+#
+# 单独跑（自带一切，不依赖主应用）：
+#   docker compose -f compose.lab.yaml up oom-heap
+#
+# 和主栈一起跑（同一网络、同一项目，便于对照 app 服务）：
+#   docker compose -f compose.yaml -f compose.lab.yaml up -d oom-cgroup
+#
+# 硬性保证：所有服务都设了 deploy.resources.limits.memory，
+# cgroup 会在触线时由内核杀掉容器，绝不会把宿主机拖死。
+#
+# ⚠️ 在 macOS 上，限制是在 Docker Desktop 的 Linux VM 内生效的：
+#    容器超限只会杀掉容器；但 VM 本身若被配得过小（默认约等于宿主机一半），
+#    同时启动 Kafka + 多个压力容器仍会让 VM 变慢。本机当前是 8GB / 10 CPU。
+
+services:
+
+  # ── 实验 1：显式小堆 → JVM 自己抛 OutOfMemoryError，堆转储可分析 ──
+  # 预期：容器不退出（退出码非 137），日志出现 java.lang.OutOfMemoryError: Java heap space
+  #      /dumps 下生成 java_pid*.hprof，可直接用 MAT 打开
+  oom-heap:
+    image: eclipse-temurin:17-jdk
+    working_dir: /lab
+    volumes:
+      - ./docs/labs/docker:/lab:ro
+      - dumps:/dumps
+    command:
+      - java
+      - -Xmx96m
+      - -XX:+HeapDumpOnOutOfMemoryError
+      - -XX:HeapDumpPath=/dumps
+      - -DchunkMb=8
+      - Alloc.java
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512m
+
+  # ── 实验 2：不设 -Xmx → 暴露"堆大小 ≠ 容器内存"的陷阱 ──
+  # 实测（Docker Desktop macOS + Temurin 17.0.21.1）：
+  #   容器 256m/320m/384m/448m → 堆都只有约 126 MB，MaxRAMPercentage 被忽略
+  #   容器 512m → 128 MB；1g → 256 MB；2g → 512 MB（这时才符合 25%）
+  # 结论：不要心算，用 -XX:+PrintFlagsFinal | grep MaxHeapSize 实测，
+  #      并且**永远显式写 -Xmx**（实验 1 就是这么做的）。
+  oom-default-percent:
+    image: eclipse-temurin:17-jdk
+    working_dir: /lab
+    volumes:
+      - ./docs/labs/docker:/lab:ro
+      - dumps:/dumps
+    command:
+      - java
+      - -XX:+HeapDumpOnOutOfMemoryError
+      - -XX:HeapDumpPath=/dumps
+      - -DchunkMb=4
+      - Alloc.java
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 256m
+
+  # ── 实验 3：堆上限远大于容器上限 → 内核 SIGKILL，退出码 137 ──
+  # 预期：docker inspect 显示 OOMKilled=true，退出码 137，
+  #      日志里没有任何 Java 异常 —— 这是"容器 OOM"与"JVM OOM"的根本区别
+  oom-cgroup:
+    image: eclipse-temurin:17-jdk
+    working_dir: /lab
+    volumes:
+      - ./docs/labs/docker:/lab:ro
+    command:
+      - java
+      - -Xmx1g
+      - -DchunkMb=8
+      - -DsleepMs=20
+      - Alloc.java
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 256m
+
+  # ── 实验 4：CPU 配额 → throttling，不是"限速"而是"分时切片" ──
+  # 预期：docker stats 的 CPU% 稳定在 50% 左右；
+  #      /sys/fs/cgroup/cpu.stat 的 nr_throttled 持续增长；
+  #      容器内 4 个线程互相抢占，单次调度粒度被拉长
+  cpu-throttle:
+    image: eclipse-temurin:17-jdk
+    working_dir: /lab
+    volumes:
+      - ./docs/labs/docker:/lab:ro
+    command:
+      - java
+      - -Dthreads=4
+      - Burn.java
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512m
+
+volumes:
+  # 与 compose.yaml 同名，两者一起启动时共用同一个卷
+  dumps:
+    external: false

@@ -1,5 +1,6 @@
 package com.example.dddecommerce.application.cart;
 
+import com.example.dddecommerce.application.access.CommerceAccess;
 import com.example.dddecommerce.domain.cart.Cart;
 import com.example.dddecommerce.domain.cart.CartItemData;
 import com.example.dddecommerce.domain.cart.CartRepository;
@@ -27,10 +28,12 @@ public class CartApplicationService {
 
     private final CartRepository cartRepository;
     private final ProductRepository productRepository;
+    private final CommerceAccess access;
 
     /** 用例：加入购物车。 */
     @Transactional
     public void addItem(AddCartItemCommand command) {
+        access.requireBuyer(command.customerId());
         Product product = productRepository.find(ProductId.of(command.productId()))
                 .orElseThrow(() -> new ResourceNotFoundException("商品不存在: " + command.productId()));
         Sku sku = product.findSku(SkuId.of(command.skuId()))
@@ -68,6 +71,7 @@ public class CartApplicationService {
     }
 
     private Cart loadCart(String customerId) {
+        access.requireBuyer(customerId);
         return cartRepository.findByCustomerId(customerId)
                 .orElseThrow(() -> new ResourceNotFoundException("购物车不存在: " + customerId));
     }

@@ -6,6 +6,8 @@ import com.example.dddecommerce.application.order.OrderQueryService;
 import com.example.dddecommerce.application.order.PlaceOrderCommand;
 import com.example.dddecommerce.application.order.dto.OrderDetailDTO;
 import com.example.dddecommerce.application.order.dto.OrderSummaryDTO;
+import com.example.dddecommerce.application.order.dto.RefundProgressDTO;
+import com.example.dddecommerce.application.protection.TradeAdmission;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -32,6 +34,7 @@ public class OrderController {
     private final OrderQueryService orderQueryService;
 
     /** 下单。 */
+    @TradeLimited(TradeAdmission.Route.CHECKOUT)
     @PostMapping
     public ApiResponse<String> placeOrder(@RequestBody PlaceOrderCommand command,
                                           @RequestHeader(value = "Idempotency-Key", required = false) String key) {
@@ -46,7 +49,7 @@ public class OrderController {
         return ApiResponse.ok(null);
     }
 
-    /** 商家发货（演示用，无鉴权）。 */
+    /** 商家发货。 */
     @PostMapping("/{orderId}/ship")
     public ApiResponse<Void> shipOrder(@PathVariable String orderId) {
         orderApplicationService.shipOrder(orderId);
@@ -64,6 +67,11 @@ public class OrderController {
     @GetMapping("/{orderId}")
     public ApiResponse<OrderDetailDTO> getOrder(@PathVariable String orderId) {
         return ApiResponse.ok(orderQueryService.getOrder(orderId));
+    }
+
+    @GetMapping("/{orderId}/refund")
+    public ApiResponse<RefundProgressDTO> getRefundProgress(@PathVariable String orderId) {
+        return ApiResponse.ok(orderQueryService.getRefundProgress(orderId));
     }
 
     /** 买家订单列表。 */

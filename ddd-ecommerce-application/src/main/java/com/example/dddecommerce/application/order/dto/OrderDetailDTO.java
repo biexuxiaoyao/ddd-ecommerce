@@ -8,7 +8,13 @@ import java.util.List;
 /** 订单详情查询结果。 */
 public record OrderDetailDTO(String orderId, String customerId, String status, String statusDesc,
                              List<OrderItemDTO> items, String totalAmount, String shippingAddress,
-                             Instant createdAt, Instant paidAt, Instant cancelledAt, String cancelReason) {
+                             Instant createdAt, Instant paidAt, Instant cancelledAt, String cancelReason,
+                             String currency, long totalAmountMinor) {
+
+    /** 防御性拷贝，理由同 CartDTO。 */
+    public OrderDetailDTO {
+        items = items == null ? null : List.copyOf(items);
+    }
 
     public static OrderDetailDTO from(Order order) {
         return new OrderDetailDTO(
@@ -22,6 +28,8 @@ public record OrderDetailDTO(String orderId, String customerId, String status, S
                 order.getCreatedAt(),
                 order.getPaidAt(),
                 order.getCancelledAt(),
-                order.getCancelReason());
+                order.getCancelReason(),
+                order.getTotalAmount().currencyCode(),
+                order.getTotalAmount().minorUnits());
     }
 }

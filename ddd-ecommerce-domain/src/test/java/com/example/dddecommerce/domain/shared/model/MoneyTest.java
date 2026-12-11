@@ -3,6 +3,8 @@ package com.example.dddecommerce.domain.shared.model;
 import com.example.dddecommerce.domain.shared.DomainException;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -36,5 +38,19 @@ class MoneyTest {
         Money twenty = ten.add(ten);
         assertEquals(Money.ofYuan("10.00"), ten);
         assertTrue(twenty.isGreaterThan(ten));
+    }
+
+    @Test
+    void 按币种最小单位无损转换_拒绝隐式舍入和混币种运算() {
+        var yen = Money.fromMinorUnits(1234, "JPY");
+        var dinar = Money.fromMinorUnits(1234, "KWD");
+        assertEquals(new BigDecimal("1234"), yen.amount());
+        assertEquals(new BigDecimal("1.234"), dinar.amount());
+        assertEquals(1234, dinar.minorUnits());
+        assertEquals(1234, Money.ofYuan("12.34").minorUnits());
+        assertThrows(DomainException.class, () -> Money.of(new BigDecimal("1.01"), "JPY"));
+        assertThrows(DomainException.class, () -> Money.of(new BigDecimal("1.2345"), "KWD"));
+        assertThrows(DomainException.class, () -> yen.add(dinar));
+        assertThrows(DomainException.class, () -> yen.isGreaterThan(dinar));
     }
 }

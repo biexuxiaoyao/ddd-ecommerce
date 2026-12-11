@@ -1,11 +1,14 @@
 package com.example.dddecommerce.interfaces.web;
 
+import com.example.dddecommerce.application.access.CommerceAccessDenied;
 import com.example.dddecommerce.application.ai.AiOutputInvalidException;
 import com.example.dddecommerce.application.ai.AiUnavailableException;
 import com.example.dddecommerce.application.order.CheckoutConflictException;
 import com.example.dddecommerce.domain.shared.DomainException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -17,6 +20,19 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice
 @Slf4j
 public class GlobalExceptionHandler {
+
+    @ExceptionHandler({CannotCreateTransactionException.class, DataAccessResourceFailureException.class})
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    public ApiResponse<Void> handleDatabaseUnavailable(Exception error) {
+        log.warn("交易数据服务暂不可用", error);
+        return ApiResponse.fail("交易数据服务暂不可用，请稍后重试");
+    }
+
+    @ExceptionHandler(CommerceAccessDenied.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    public ApiResponse<Void> handleAccessDenied(CommerceAccessDenied error) {
+        return ApiResponse.fail(error.getMessage());
+    }
 
     @ExceptionHandler(CheckoutConflictException.class)
     @ResponseStatus(HttpStatus.CONFLICT)

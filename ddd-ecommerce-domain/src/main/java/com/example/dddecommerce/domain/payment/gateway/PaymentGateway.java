@@ -23,4 +23,12 @@ public interface PaymentGateway {
 
     /** 同一支付号的退款重试必须复用原退款结果。 */
     PaymentGatewayResponse refund(PaymentGatewayRequest request);
+
+    default PaymentGatewayResponse refundPart(PaymentGatewayRequest request, String refundNo) {
+        throw new PaymentResultUnknownException("渠道不支持部分退款");
+    }
+
+    default Optional<PaymentGatewayResponse> queryRefund(PaymentGatewayRequest request, String refundNo) {
+        throw new PaymentResultUnknownException("渠道不支持查询部分退款");
+    }
 }

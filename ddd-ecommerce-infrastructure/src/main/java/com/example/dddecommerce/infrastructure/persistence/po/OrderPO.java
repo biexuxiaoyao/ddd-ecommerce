@@ -40,13 +40,19 @@ public class OrderPO {
     @Column(name = "customer_id", length = 64)
     private String customerId;
 
+    @Column(name = "seller_id", length = 64, updatable = false)
+    private String sellerId;
+
     private String province;
     private String city;
     private String district;
     private String detail;
 
-    @Column(name = "total_amount", precision = 12, scale = 2)
+    @Column(name = "total_amount", precision = 14, scale = 4)
     private BigDecimal totalAmount;
+
+    @Column(name = "currency", length = 3, nullable = false)
+    private String currency = "CNY";
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", length = 20)

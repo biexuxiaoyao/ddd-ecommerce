@@ -16,11 +16,12 @@ import java.util.concurrent.ConcurrentMap;
 public class MockPaymentGateway implements PaymentGateway {
 
     private final ConcurrentMap<String, PaymentGatewayResponse> payments = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, PaymentGatewayResponse> refunds = new ConcurrentHashMap<>();
 
     @Override
     public PaymentGatewayResponse pay(PaymentGatewayRequest request) {
         return payments.computeIfAbsent(request.paymentNo(),
-                paymentNo -> PaymentGatewayResponse.success("MOCK-TXN-" + paymentNo));
+                paymentNo -> PaymentGatewayResponse.success("MOCK-TXN-" + paymentNo, paymentNo, request.amount(), request.channel()));
     }
 
     @Override
@@ -30,6 +31,18 @@ public class MockPaymentGateway implements PaymentGateway {
 
     @Override
     public PaymentGatewayResponse refund(PaymentGatewayRequest request) {
-        return PaymentGatewayResponse.success("MOCK-REFUND-" + request.paymentNo());
+        return PaymentGatewayResponse.success("MOCK-REFUND-" + request.paymentNo(), request.paymentNo(),
+                request.amount(), request.channel());
+    }
+
+    @Override
+    public PaymentGatewayResponse refundPart(PaymentGatewayRequest request, String refundNo) {
+        return refunds.computeIfAbsent(refundNo, key -> PaymentGatewayResponse.success(
+                "MOCK-PART-" + key, request.paymentNo(), request.amount(), request.channel()));
+    }
+
+    @Override
+    public Optional<PaymentGatewayResponse> queryRefund(PaymentGatewayRequest request, String refundNo) {
+        return Optional.ofNullable(refunds.get(refundNo));
     }
 }

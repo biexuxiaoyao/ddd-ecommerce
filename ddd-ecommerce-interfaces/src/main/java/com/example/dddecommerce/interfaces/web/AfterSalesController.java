@@ -1,6 +1,8 @@
 package com.example.dddecommerce.interfaces.web;
 
+import com.example.dddecommerce.application.access.CommerceAccess;
 import com.example.dddecommerce.application.aftersales.AfterSalesAssistService;
+import com.example.dddecommerce.application.order.OrderQueryService;
 import com.example.dddecommerce.domain.aftersales.AfterSalesSuggestion;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -15,9 +17,14 @@ import org.springframework.web.bind.annotation.RestController;
 public class AfterSalesController {
 
     private final AfterSalesAssistService afterSalesAssistService;
+    private final OrderQueryService orders;
+    private final CommerceAccess access;
 
     @PostMapping("/suggestions")
     public ApiResponse<AfterSalesSuggestion> suggest(@RequestBody SuggestRequest request) {
+        if (access.enabled()) {
+            orders.getOrder(request.orderId());
+        }
         return ApiResponse.ok(afterSalesAssistService.suggest(request.orderId(), request.message()));
     }
 

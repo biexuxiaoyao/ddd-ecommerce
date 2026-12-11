@@ -41,6 +41,9 @@ public class Cart extends AggregateRoot<String> {
 
     /** 加入商品：同 SKU 合并数量（聚合内的业务行为）。 */
     public void addItem(CartItemData data) {
+        if (!items.isEmpty() && !items.get(0).getUnitPrice().currency().equals(data.unitPrice().currency())) {
+            throw new DomainException("购物车仅支持同一币种的商品");
+        }
         var existing = items.stream()
                 .filter(i -> i.getSkuId().equals(data.skuId()))
                 .findFirst();
@@ -70,7 +73,7 @@ public class Cart extends AggregateRoot<String> {
     public Money totalAmount() {
         return items.stream()
                 .map(item -> item.getUnitPrice().multiply(item.getQuantity()))
-                .reduce(Money.zero(), Money::add);
+                .reduce(Money::add).orElseGet(Money::zero);
     }
 
     private CartItem findItem(String skuId) {

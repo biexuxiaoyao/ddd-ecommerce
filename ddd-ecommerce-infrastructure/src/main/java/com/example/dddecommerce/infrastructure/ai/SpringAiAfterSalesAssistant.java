@@ -48,12 +48,11 @@ public class SpringAiAfterSalesAssistant implements AfterSalesAssistant {
 
     @Override
     public AfterSalesSuggestion suggest(AfterSalesRequest request) {
-        String userPrompt = """
-                订单号：%s
-                客户留言：%s
-                """.formatted(
-                request.orderId() == null ? "未提供" : request.orderId(),
-                request.message());
+        // 不用 text block + formatted()：格式串里的换行在 Windows 上是 \n 而非 %n，
+        // 会被 SpotBugs 判为 VA_FORMAT_STRING_USES_NEWLINE；这里直接用 join，意图也更清楚。
+        String userPrompt = String.join("\n",
+                "订单号：" + (request.orderId() == null ? "未提供" : request.orderId()),
+                "客户留言：" + request.message());
         String raw = chatClient.prompt()
                 .system(SYSTEM_PROMPT)
                 .user(userPrompt)
